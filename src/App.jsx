@@ -106,7 +106,19 @@ export default function App() {
     setTab("jogo");
   }
 
-  function playRound() {
+  // Histórico do clube do jogador (resultados anteriores, em ordem), para a
+// crônica reconhecer sequências: jejum, embalo, invencibilidade e crise.
+function clubHistory(results, clubId) {
+  return results.map((matches) => {
+    const m = matches.find((x) => x.home === clubId || x.away === clubId);
+    if (!m) return null;
+    const gf = m.home === clubId ? m.homeGoals : m.awayGoals;
+    const ga = m.home === clubId ? m.awayGoals : m.homeGoals;
+    return { result: gf > ga ? "W" : gf < ga ? "L" : "D", gf, ga };
+  }).filter(Boolean);
+}
+
+function playRound() {
     if (!season || finished) return;
     const tactic = TACTICS.find((t) => t.id === season.tacticId);
     const ctx = { clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale, fitness: season.fitness };
@@ -122,6 +134,7 @@ export default function App() {
       clubId: season.clubId, round: season.round + 1,
       position: sortedAfter.findIndex((r) => r.id === season.clubId) + 1,
       points: table.find((r) => r.id === season.clubId).points,
+      history: clubHistory(season.results, season.clubId),
     });
     const atHome = mine.home === season.clubId;
     const revenue = (atHome ? 2.4 : 1.1) + (result === "win" ? 1.2 : result === "draw" ? 0.5 : 0) - tactic.cost;
@@ -299,7 +312,7 @@ export default function App() {
 
           {season.phase === "decision" && lastMatch && (
             <>
-              <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points}
+              <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} history={clubHistory(season.results.slice(0, -1), season.clubId)}
                 continueLabel={null} onContinue={null} />
               <section className="panel decision">
                 <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
@@ -316,7 +329,7 @@ export default function App() {
           )}
 
           {season.phase === "report" && lastMatch && (
-            <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points}
+            <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} history={clubHistory(season.results.slice(0, -1), season.clubId)}
               note={season.lastDecision ? `Decisão de bastidores: ${season.lastDecision}.` : null}
               continueLabel={`Continuar para a rodada ${season.round + 1}`}
               onContinue={() => setSeason({ ...season, phase: "preview" })} />
@@ -491,7 +504,7 @@ const STAT_ROWS = [
   ["interceptions", "Interceptações"], ["clearances", "Cortes"], ["fouls", "Faltas"],
 ];
 
-function MatchReport({ match, clubId, round, position, points, continueLabel, onContinue, note }) {
+function MatchReport({ match, clubId, round, position, points, history, continueLabel, onContinue, note }) {
   const home = teamById[match.home], away = teamById[match.away];
   const mineHome = match.home === clubId;
   const myGoals = mineHome ? match.homeGoals : match.awayGoals;
@@ -550,7 +563,7 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
       </div>
       <p className="fulltime-pill m-only">Fim de jogo</p>
       {(() => {
-        const narrative = match.narrative ?? matchNarrative(match, { clubId, round, position, points });
+        const narrative = match.narrative ?? matchNarrative(match, { clubId, round, position, points, history });
         return narrative?.length ? (
           <div className="match-narrative" style={{ "--club": teamById[clubId].color }}>
             <h3>🗞️ A crônica do jogo</h3>

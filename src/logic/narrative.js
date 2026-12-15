@@ -65,7 +65,7 @@ const fmt = (v) => String(v).replace(".", ",");
 
 export function matchNarrative(match, context = {}) {
   if (!match || !teamById[match.home] || !teamById[match.away]) return null;
-  const { clubId = null, round = null, position = null, points = null } = context;
+  const { clubId = null, round = null, position = null, points = null, history = null } = context;
   const home = teamById[match.home];
   const away = teamById[match.away];
   const hg = match.homeGoals ?? 0;
@@ -368,6 +368,126 @@ export function matchNarrative(match, context = {}) {
     if (chosen[1]) sentence += pick(connectors) + chosen[1];
     paragraphs.push(sentence.charAt(0).toUpperCase() + sentence.slice(1) + ".");
   }
+
+
+  // Momento de sequência do clube do jogador: alívio, embalo ou crise,
+  // a partir dos resultados anteriores da temporada (context.history, em
+  // ordem cronológica, sem a partida atual). Sem histórico (saves antigos
+  // ou relatório avulso), a crônica segue como antes.
+  const streakMoment = (() => {
+    if (!clubId || !Array.isArray(history) || history.length === 0) return null;
+    if (match.home !== clubId && match.away !== clubId) return null;
+    const mine = teamById[clubId];
+    const gf = match.home === clubId ? hg : ag;
+    const ga = match.home === clubId ? ag : hg;
+    const cur = gf > ga ? "W" : gf < ga ? "L" : "D";
+    const tail = (pred) => { let n = 0; for (let i = history.length - 1; i >= 0 && pred(history[i]); i--) n++; return n; };
+    const winlessBefore = tail((r) => r.result !== "W");
+    const lossesBefore = tail((r) => r.result === "L");
+    const winsBefore = tail((r) => r.result === "W");
+    const unbeatenBefore = tail((r) => r.result !== "L");
+    const cleanBefore = tail((r) => r.ga === 0);
+    const scorelessBefore = tail((r) => r.gf === 0);
+    const neverWon = !history.some((r) => r.result === "W");
+    const winless = cur === "W" ? 0 : winlessBefore + 1;
+    const losses = cur === "L" ? lossesBefore + 1 : 0;
+    const wins = cur === "W" ? winsBefore + 1 : 0;
+    const unbeaten = cur === "L" ? 0 : unbeatenBefore + 1;
+    const inDropZone = position != null && position >= 17;
+    const jogos = (n) => plural(n, "jogo", "jogos");
+
+    // Alívio: a vitória que encerra o jejum.
+    if (cur === "W" && neverWon && history.length >= 4) {
+      return pick([
+        `Ufa! Finalmente a primeira vitória ${doClub(mine)} no campeonato veio — depois de ${jogos(history.length)} de espera, o time sai do sufoco. Será que agora vai?`,
+        `Saiu o grito preso na garganta: primeira vitória ${doClub(mine)} na temporada, após ${jogos(history.length)} tentando. O alívio no vestiário deve ser enorme — e a pergunta que fica é se agora engrena.`,
+        `Demorou, mas veio! ${Art(mine)} ${mine.name} vence pela primeira vez no campeonato e espanta, pelo menos por uma rodada, o fantasma da crise.`,
+      ]);
+    }
+    if (cur === "W" && winlessBefore >= 5) {
+      return pick([
+        `Ufa! Depois de ${jogos(winlessBefore)} sem vencer, finalmente a vitória veio para ${art(mine)} ${mine.name}, tirando o time do sufoco. Será que agora vai?`,
+        `Acabou o jejum: eram ${jogos(winlessBefore)} sem saber o que é vencer, e a torcida ${doClub(mine)} pode respirar aliviada. Que essa vitória seja o ponto de virada.`,
+        `O peso saiu das costas: ${art(mine)} ${mine.name} encerra uma sequência de ${jogos(winlessBefore)} sem vitória e volta a sorrir. Agora é embalar.`,
+        `Respira, torcedor: a vitória tão esperada chegou depois de ${jogos(winlessBefore)} de jejum. O sufoco deu uma trégua — resta saber se o time engrena de vez.`,
+      ]);
+    }
+    if (cur === "W" && lossesBefore >= 3) {
+      return pick([
+        `Fim da sequência de derrotas: depois de ${jogos(lossesBefore)} perdendo, ${art(mine)} ${mine.name} volta a vencer e estanca a sangria.`,
+        `A maré virou: ${art(mine)} ${mine.name} encerra a série de ${plural(lossesBefore, "derrota seguida", "derrotas seguidas")} e ganha um respiro para reorganizar a casa.`,
+      ]);
+    }
+    // Embalo e invencibilidade.
+    if (cur === "W" && wins >= 4) {
+      return pick([
+        `E o embalo continua: já são ${plural(wins, "vitória seguida", "vitórias seguidas")} ${doClub(mine)}, que joga com confiança de quem não quer parar tão cedo.`,
+        `Ninguém segura: ${plural(wins, "vitória consecutiva", "vitórias consecutivas")} e um time que entra em campo acreditando que vai ganhar.`,
+        `Sequência de respeito: ${art(mine)} ${mine.name} soma a ${wins}ª vitória seguida e vira o time a ser batido no momento.`,
+      ]);
+    }
+    if (cur === "L" && unbeatenBefore >= 6) {
+      return pick([
+        `Caiu a invencibilidade: depois de ${jogos(unbeatenBefore)} sem perder, ${art(mine)} ${mine.name} volta a conhecer a derrota. Hora de mostrar poder de reação.`,
+        `Toda série tem fim: a invencibilidade de ${jogos(unbeatenBefore)} ${doClub(mine)} terminou, e agora o desafio é não deixar o tropeço virar crise.`,
+      ]);
+    }
+    if (cur !== "L" && unbeaten >= 7) {
+      return pick([
+        `Invencibilidade que impõe respeito: já são ${jogos(unbeaten)} sem perder para ${art(mine)} ${mine.name}.`,
+        `Difícil de bater: ${art(mine)} ${mine.name} chega a ${jogos(unbeaten)} de invencibilidade e segue somando pontos rodada após rodada.`,
+      ]);
+    }
+    // Crise: sequência ruim com tensão crescente.
+    if (cur !== "W" && (losses >= 3 || winless >= 6 || (inDropZone && winless >= 4))) {
+      const severe = losses >= 5 || winless >= 8;
+      const medium = losses >= 4 || winless >= 7;
+      if (severe) {
+        return pick([
+          `A crise se instalou de vez: já são ${winless >= 8 ? `${jogos(winless)} sem vencer` : `${plural(losses, "derrota seguida", "derrotas seguidas")}`} e o clima ${doClub(mine)} é pesado. A torcida cobra, a pressão sobre o treinador cresce a cada rodada e a próxima partida vira uma final.`,
+          `Sinal de alerta máximo: ${art(mine)} ${mine.name} não vence há ${jogos(winless)} e a paciência da torcida acabou. Sem uma reação imediata, a temporada pode desandar de vez.`,
+          `O ambiente é de crise declarada: sequência terrível, torcida impaciente e um treinador que sabe que precisa de resultado já na próxima rodada.`,
+        ]);
+      }
+      if (medium) {
+        return pick([
+          `O clima pesa ${doClub(mine)}: são ${jogos(winless)} sem vitória e a torcida já demonstra impaciência nas arquibancadas. O treinador sente a pressão e sabe que a reação precisa vir logo.`,
+          `A sequência preocupa: ${winless >= 7 ? `${jogos(winless)} sem vencer` : `${plural(losses, "derrotas seguidas", "derrotas seguidas")}`} colocam ${art(mine)} ${mine.name} sob pressão, e cada rodada sem reação aumenta o barulho em volta do time.`,
+          `Tensão no ar: o jejum de vitórias já dura ${jogos(winless)}, a torcida cobra e o próximo jogo ganha contornos de decisão para ${art(mine)} ${mine.name}.`,
+        ]);
+      }
+      return pick([
+        `Acende o sinal amarelo: ${losses >= 3 ? `terceira derrota seguida` : `${jogos(winless)} sem vencer`} e a torcida ${doClub(mine)} começa a cobrar uma reação. Nada irreversível, mas o time precisa responder já.`,
+        `A sequência incomoda: ${art(mine)} ${mine.name} ${losses >= 3 ? "perde pela terceira vez seguida" : `chega a ${jogos(winless)} sem vitória`} e o clima, que era de confiança, vira de desconfiança.`,
+        inDropZone
+          ? `Na zona de rebaixamento e sem vencer há ${jogos(winless)}, ${art(mine)} ${mine.name} sente o peso da tabela. A próxima rodada já é tratada como final.`
+          : `O momento pede atenção: sem vencer há ${jogos(winless)}, ${art(mine)} ${mine.name} vê a pressão crescer e precisa reagir antes que o sufoco vire crise.`,
+      ]);
+    }
+    if (cur !== "W" && winless >= 4) {
+      return pick([
+        `O jejum continua: já são ${jogos(winless)} sem vitória para ${art(mine)} ${mine.name}, e a ansiedade começa a bater na porta do vestiário.`,
+        cur === "D"
+          ? `Pelo menos pontuou, mas o jejum de vitórias ${doClub(mine)} já dura ${jogos(winless)}. A torcida quer mais — e o time sabe disso.`
+          : `Mais uma rodada sem vencer: ${jogos(winless)} de jejum e um sufoco que só aumenta para ${art(mine)} ${mine.name}.`,
+      ]);
+    }
+    // Sequências defensivas/ofensivas.
+    if (ga === 0 && cleanBefore + 1 >= 4) {
+      return pick([
+        `E a defesa virou muralha: são ${jogos(cleanBefore + 1)} seguidos sem sofrer gol para ${art(mine)} ${mine.name}.`,
+        `Clean sheet atrás de clean sheet: ${art(mine)} ${mine.name} não é vazado há ${jogos(cleanBefore + 1)}.`,
+      ]);
+    }
+    if (gf === 0 && scorelessBefore + 1 >= 3) {
+      return pick([
+        `O ataque, porém, segue em branco: ${jogos(scorelessBefore + 1)} seguidos sem marcar para ${art(mine)} ${mine.name}. A pontaria precisa voltar.`,
+        `Preocupa a seca ofensiva: ${art(mine)} ${mine.name} não balança as redes há ${jogos(scorelessBefore + 1)}.`,
+      ]);
+    }
+    return null;
+  })();
+  if (streakMoment) paragraphs.push(streakMoment);
 
   // Craque e contexto na tabela/temporada.
   const closing = [];
