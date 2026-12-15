@@ -6,6 +6,8 @@ import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp,
 } from "./logic/simulate.js";
+import { matchNarrative } from "./logic/narrative.js";
+import { preMatchInfo } from "./logic/pregame.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
 const HISTORY_KEY = "mini-manager-brasileirao-historico-v2";
@@ -73,6 +75,12 @@ export default function App() {
     const myGoals = mine.home === season.clubId ? mine.homeGoals : mine.awayGoals;
     const oppGoals = mine.home === season.clubId ? mine.awayGoals : mine.homeGoals;
     const result = myGoals > oppGoals ? "win" : myGoals < oppGoals ? "loss" : "draw";
+    const sortedAfter = sortTable(table);
+    mine.narrative = matchNarrative(mine, {
+      clubId: season.clubId, round: season.round + 1,
+      position: sortedAfter.findIndex((r) => r.id === season.clubId) + 1,
+      points: table.find((r) => r.id === season.clubId).points,
+    });
     const atHome = mine.home === season.clubId;
     const revenue = (atHome ? 2.4 : 1.1) + (result === "win" ? 1.2 : result === "draw" ? 0.5 : 0) - tactic.cost;
     const round = season.round + 1;
@@ -209,7 +217,7 @@ export default function App() {
           {season.phase === "preview" && nextFixture && (
             <section className="panel">
               <h2>Rodada {season.round + 1}: próximo jogo</h2>
-              <Matchup match={nextFixture} />
+              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} />
               <h3>Escolha a tática</h3>
               <div className="tactics">
                 {TACTICS.map((t) => (
@@ -228,7 +236,7 @@ export default function App() {
 
           {season.phase === "decision" && lastMatch && (
             <>
-              <MatchReport match={lastMatch} clubId={season.clubId} round={season.round}
+              <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points}
                 continueLabel={null} onContinue={null} />
               <section className="panel decision">
                 <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
@@ -245,7 +253,7 @@ export default function App() {
           )}
 
           {season.phase === "report" && lastMatch && (
-            <MatchReport match={lastMatch} clubId={season.clubId} round={season.round}
+            <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points}
               note={season.lastDecision ? `Decisão de bastidores: ${season.lastDecision}.` : null}
               continueLabel={`Continuar para a rodada ${season.round + 1}`}
               onContinue={() => setSeason({ ...season, phase: "preview" })} />
@@ -342,13 +350,37 @@ function Footer() {
   );
 }
 
-function Matchup({ match }) {
-  const home = teamById[match.home], away = teamById[match.away];
+function PreMatchPanel({ fixture, table, results, round }) {
+  const info = preMatchInfo({ fixture, table, results, round });
+  const side = ({ club, position, row, form, zone }, label) => (
+    <div className="prematch-side">
+      <Crest club={club} size={72} />
+      <strong>{club.name}</strong>
+      <span className="prematch-label">{label} · {club.city}</span>
+      <span>{info.played === 0 ? "Estreia no campeonato" : `${position}º lugar · ${row.points} pts · ${zone}`}</span>
+      <span>Força {club.strength}{info.played > 0 ? ` · ${row.gf} gols pró, ${row.ga} contra` : ""}</span>
+      {form.length > 0 && (
+        <span className="form-badges" aria-label={`Últimos resultados do ${club.name}: ${form.join(", ")}`}>
+          {form.map((r, i) => <i key={i} className={`form-${r.toLowerCase()}`}>{r}</i>)}
+        </span>
+      )}
+    </div>
+  );
   return (
-    <div className="matchup">
-      <div><Crest club={home} size={76} /><strong>{home.name}</strong><span>Força {home.strength}</span></div>
-      <span className="versus">x</span>
-      <div><Crest club={away} size={76} /><strong>{away.name}</strong><span>Força {away.strength}</span></div>
+    <div className="prematch">
+      {info.classic && <p className="prematch-classic">🔥 É dia de {info.classic}!</p>}
+      <div className="matchup prematch-matchup">
+        {side(info.home, "Mandante")}
+        <span className="versus">x</span>
+        {side(info.away, "Visitante")}
+      </div>
+      <p className="prematch-favorite">{info.favoriteText}</p>
+      {info.curiosities.length > 0 && (
+        <ul className="prematch-curiosities">
+          {info.curiosities.map((c, i) => <li key={i}>💡 {c}</li>)}
+        </ul>
+      )}
+      <p className="prematch-stakes">🎯 {info.stakes}</p>
     </div>
   );
 }
@@ -371,7 +403,7 @@ const STAT_ROWS = [
   ["interceptions", "Interceptações"], ["clearances", "Cortes"], ["fouls", "Faltas"],
 ];
 
-function MatchReport({ match, clubId, round, continueLabel, onContinue, note }) {
+function MatchReport({ match, clubId, round, position, points, continueLabel, onContinue, note }) {
   const home = teamById[match.home], away = teamById[match.away];
   const mineHome = match.home === clubId;
   const myGoals = mineHome ? match.homeGoals : match.awayGoals;
@@ -400,6 +432,15 @@ function MatchReport({ match, clubId, round, continueLabel, onContinue, note }) 
         <span className="big-score">{match.homeGoals} x {match.awayGoals}</span>
         <div><Crest club={away} size={72} /><strong>{away.name}</strong></div>
       </div>
+      {(() => {
+        const narrative = match.narrative ?? matchNarrative(match, { clubId, round, position, points });
+        return narrative?.length ? (
+          <div className="match-narrative" style={{ "--club": teamById[clubId].color }}>
+            <h3>🗞️ A crônica do jogo</h3>
+            {narrative.map((p, i) => <p key={i}>{p}</p>)}
+          </div>
+        ) : null;
+      })()}
       <div className="goals-list">
         <div>{match.events.filter((e) => e.teamId === match.home).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
         <div>{match.events.filter((e) => e.teamId === match.away).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>

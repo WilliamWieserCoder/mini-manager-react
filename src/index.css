@@ -102,6 +102,25 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .actions { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 18px; }
 .actions .ghost { margin-top: 0; }
 
+.prematch { background: rgba(2, 6, 23, .55); border: 1px solid #334155; border-radius: 14px; padding: 16px; margin: 10px 0 18px; }
+.prematch-classic { text-align: center; font-weight: 800; color: #facc15; margin: 0 0 6px; font-size: 17px; }
+.prematch-matchup { margin-bottom: 10px; }
+.prematch-side span { line-height: 1.35; }
+.prematch-label { text-transform: uppercase; letter-spacing: .06em; font-size: 11px !important; font-weight: 700; }
+.form-badges { display: flex; gap: 4px; margin-top: 2px; }
+.form-badges i { font-style: normal; font-weight: 800; font-size: 11px; width: 20px; height: 20px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #020617; }
+.form-badges .form-v { background: #22c55e; }
+.form-badges .form-e { background: #94a3b8; }
+.form-badges .form-d { background: #ef4444; color: #fff; }
+.prematch-favorite { margin: 8px 0; line-height: 1.55; }
+.prematch-curiosities { list-style: none; padding: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; font-size: 15px; }
+.prematch-stakes { margin: 8px 0 0; color: #fde68a; line-height: 1.55; }
+
+.match-narrative { background: rgba(2, 6, 23, .55); border: 1px solid #334155; border-left: 5px solid var(--club, #facc15); border-radius: 12px; padding: 14px 16px; margin: 14px 0; }
+.match-narrative h3 { margin: 0 0 8px; color: #facc15; }
+.match-narrative p { margin: 0 0 8px; line-height: 1.65; }
+.match-narrative p:last-child { margin-bottom: 0; }
+
 .report-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; }
 .report-head h2 { margin: 0; }
 .goals-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
