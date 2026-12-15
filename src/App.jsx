@@ -334,7 +334,7 @@ function Footer() {
       <p>Mini Manager Brasileirão — jogo de fã, sem afiliação com clubes ou federações. Escudos e nomes pertencem aos seus donos.</p>
       <p className="signature">Criado por <strong>WilliamWieserCoder</strong></p>
       <p className="signature-links">
-        <a href="https://www.linkedin.com/in/william-wieser-65ba2b244/" target="_blank" rel="noreferrer">LinkedIn</a>
+        <a href="https://www.linkedin.com/in/william-kurrle-de-freitas-wieser-65ba2b244/" target="_blank" rel="noreferrer">LinkedIn</a>
         <span aria-hidden="true">·</span>
         <a href="https://github.com/WilliamWieserCoder" target="_blank" rel="noreferrer">GitHub</a>
       </p>
