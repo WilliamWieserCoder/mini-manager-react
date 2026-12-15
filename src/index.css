@@ -287,12 +287,13 @@ img { max-width: 100%; }
   .panel { padding: 16px; margin-bottom: 14px; }
   .panel.two-col { grid-template-columns: 1fr; gap: 20px; }
 
-  /* Ordem da página: cabeçalho, cartão principal, abas abaixo, apagar, rodapé */
+  /* Ordem da página: cabeçalho/indicadores, menu de abas no topo, conteúdo
+     da aba logo abaixo, apagar, rodapé. */
   .app-main .faixa { order: 0; }
   .app-main .mobile-head { order: 1; }
   .app-main .topbar { display: none; }
-  .app-main > .panel, .app-main > section.panel { order: 2; }
-  .app-main .tabs { order: 3; }
+  .app-main .tabs { order: 2; }
+  .app-main > .panel, .app-main > section.panel { order: 3; }
   .app-main .danger-zone { order: 4; }
   .app-main footer { order: 5; }
 
@@ -341,10 +342,15 @@ img { max-width: 100%; }
     color: color-mix(in srgb, var(--club) 62%, #ffffff);
   }
 
-  /* Abas: cartão abaixo do principal, sem sticky, quebra de linha */
+  /* Abas: menu no topo, logo abaixo dos indicadores, acompanhando a rolagem
+     para ficar sempre acessível; o conteúdo abre logo abaixo dele. */
   .tabs {
     flex-wrap: wrap; gap: 8px; padding: 10px; margin: 0 0 14px;
-    position: static; overflow: visible;
+    position: sticky; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 20;
+    overflow: visible; scroll-margin-top: calc(env(safe-area-inset-top, 0px) + 8px);
+    background: color-mix(in srgb, var(--theme-2) 22%, rgba(6, 18, 31, .92));
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 10px 28px rgba(0,0,0,.35);
   }
   .tabs button {
     flex: 1 1 78px; min-width: 78px; min-height: 42px;

@@ -59,6 +59,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
   const [previewId, setPreviewId] = useState(null);
+  const tabsRef = useRef(null);
 
   useEffect(() => {
     if (season) localStorage.setItem(SAVE_KEY, JSON.stringify(season));
@@ -99,6 +100,24 @@ export default function App() {
       window.scrollTo(0, 0);
     }
   }, [screenKey]);
+
+  // Menu de abas fica no topo (logo abaixo do cabeçalho/indicadores). No
+  // mobile ele acompanha a rolagem e, ao clicar, a página volta até ele para
+  // o conteúdo da aba escolhida aparecer logo abaixo, sem rolagem longa.
+  function selectTab(id) {
+    setTab(id);
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      requestAnimationFrame(() => {
+        const nav = tabsRef.current;
+        if (!nav) return;
+        // offsetTop é a posição natural do menu (o sticky pode estar grudado
+        // no topo); rolar até ela deixa menu + início do conteúdo visíveis.
+        let top = 0;
+        for (let el = nav; el; el = el.offsetParent) top += el.offsetTop;
+        window.scrollTo({ top: Math.max(top - 8, 0), behavior: "smooth" });
+      });
+    }
+  }
 
   function chooseClub(clubId) {
     setPreviewId(null);
@@ -282,9 +301,9 @@ function playRound() {
         </div>
       </header>
 
-      <nav className="tabs">
+      <nav className="tabs" ref={tabsRef} aria-label="Seções do jogo">
         {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
-          <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>{label}</button>
+          <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
         ))}
       </nav>
 
