@@ -438,6 +438,16 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
     : myGoals < oppGoals
       ? (teamById[clubId].strength > opp.strength + 8 ? "Tropeço inesperado." : "Derrota.")
       : "Empate.";
+  // Goleiro que mais agarrou: vem da simulação; em saves antigos (sem o
+  // campo), deriva das defesas nas estatísticas + goleiro titular do elenco.
+  const goalkeeper = match.goalkeeper ?? (() => {
+    const keeperOf = (club) => club.players.find((p) => p.pos === "GOL")?.name ?? `Goleiro do ${club.name}`;
+    const list = [
+      { name: keeperOf(home), teamId: home.id, saves: match.stats?.home?.saves ?? 0 },
+      { name: keeperOf(away), teamId: away.id, saves: match.stats?.away?.saves ?? 0 },
+    ].sort((a, b) => b.saves - a.saves);
+    return { ...list[0], otherSaves: list[1].saves, tied: list[0].saves === list[1].saves };
+  })();
   const timeline = [
     ...match.events.map((e) => ({ minute: e.minute, text: `⚽ ${e.scorer} (${teamById[e.teamId].short})${e.assist ? ` — assistência de ${e.assist}` : ""}` })),
     ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})` })),
@@ -452,9 +462,9 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
       </div>
       {note && <p className="hint">{note}</p>}
       <div className="matchup score-big">
-        <div><Crest club={home} size={72} /><strong>{home.name}</strong></div>
-        <span className="big-score">{match.homeGoals} x {match.awayGoals}</span>
-        <div><Crest club={away} size={72} /><strong>{away.name}</strong></div>
+        <div><Crest club={home} size={92} /><strong>{home.name}</strong></div>
+        <span className="big-score">{match.homeGoals}<span className="big-score-x">x</span>{match.awayGoals}</span>
+        <div><Crest club={away} size={92} /><strong>{away.name}</strong></div>
       </div>
       {(() => {
         const narrative = match.narrative ?? matchNarrative(match, { clubId, round, position, points });
@@ -465,11 +475,24 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
           </div>
         ) : null;
       })()}
+      <div className="match-highlights">
+        <div className="highlight-card">
+          <span className="highlight-label">⭐ Jogador da partida</span>
+          <strong className="highlight-name">{match.bestPlayer.name}</strong>
+          <span className="highlight-club"><Crest club={teamById[match.bestPlayer.teamId]} size={20} /> {teamById[match.bestPlayer.teamId].name}</span>
+          <span className="highlight-value">Nota {String(match.bestPlayer.rating).replace(".", ",")}</span>
+        </div>
+        <div className="highlight-card">
+          <span className="highlight-label">🧤 Goleiro que mais agarrou</span>
+          <strong className="highlight-name">{goalkeeper.name}</strong>
+          <span className="highlight-club"><Crest club={teamById[goalkeeper.teamId]} size={20} /> {teamById[goalkeeper.teamId].name}</span>
+          <span className="highlight-value">{goalkeeper.saves} {goalkeeper.saves === 1 ? "defesa" : "defesas"}{goalkeeper.tied ? " (empate entre os goleiros)" : ""}</span>
+        </div>
+      </div>
       <div className="goals-list">
         <div>{match.events.filter((e) => e.teamId === match.home).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
         <div>{match.events.filter((e) => e.teamId === match.away).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
       </div>
-      <p className="hint">Craque do jogo: <strong>{match.bestPlayer.name}</strong> ({teamById[match.bestPlayer.teamId].name}), nota {String(match.bestPlayer.rating).replace(".", ",")}.</p>
       <div className="possession" aria-label="Posse de bola">
         <span style={{ width: `${match.stats.home.possession}%`, background: home.color }} />
         <span style={{ width: `${match.stats.away.possession}%`, background: away.color }} />

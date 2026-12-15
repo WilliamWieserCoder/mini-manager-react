@@ -104,7 +104,7 @@ export function simulateMatch(homeId, awayId, userCtx) {
   const awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense));
   const homeGoals = poisson(homeXg), awayGoals = poisson(awayXg);
 
-  const statsFor = (xg, goals, oppGoals) => {
+  const statsFor = (xg, goals) => {
     const shots = Math.max(goals + ri(2, 6), Math.round(xg * rand(4.2, 6.4)));
     const onTarget = Math.max(goals, Math.min(shots, Math.round(shots * rand(0.3, 0.48))));
     const passes = ri(300, 620);
@@ -113,14 +113,18 @@ export function simulateMatch(homeId, awayId, userCtx) {
       bigChances: Math.max(goals, Math.round(xg * rand(0.8, 1.5))),
       corners: ri(1, 11), offsides: ri(0, 5), passes,
       passAcc: ri(72, 91), finalThird: Math.round(passes * rand(0.18, 0.34)),
-      duels: ri(38, 68), saves: Math.max(0, oppGoals + ri(0, 5)),
+      duels: ri(38, 68), saves: 0,
       tackles: ri(10, 26), interceptions: ri(6, 18), clearances: ri(12, 34),
       fouls: ri(8, 20), yellows: ri(0, 5), reds: Math.random() < 0.08 ? 1 : 0,
       touchesBox: Math.round(shots * rand(1.4, 2.6)),
     };
   };
-  const hs = statsFor(homeXg, homeGoals, awayGoals);
-  const as = statsFor(awayXg, awayGoals, homeGoals);
+  const hs = statsFor(homeXg, homeGoals);
+  const as = statsFor(awayXg, awayGoals);
+  // Defesas coerentes com o jogo: tudo que foi no alvo e não entrou, o
+  // goleiro agarrou. É daqui que sai o "goleiro que mais agarrou".
+  hs.saves = Math.max(0, as.onTarget - awayGoals);
+  as.saves = Math.max(0, hs.onTarget - homeGoals);
   const possessionHome = clamp(50 + (hStr - aStr) * 0.7 + rand(-9, 9), 28, 72);
   hs.possession = possessionHome; as.possession = 100 - possessionHome;
 
@@ -138,10 +142,19 @@ export function simulateMatch(homeId, awayId, userCtx) {
   const best = pickWeighted(bestPool);
   const bestTeam = home.players.includes(best) ? home : away;
 
+  // Goleiro que mais agarrou na partida (nome real do elenco, posição GOL).
+  const keeperOf = (club) => club.players.find((p) => p.pos === "GOL")?.name ?? `Goleiro do ${club.name}`;
+  const keepers = [
+    { name: keeperOf(home), teamId: home.id, saves: hs.saves },
+    { name: keeperOf(away), teamId: away.id, saves: as.saves },
+  ].sort((a, b) => b.saves - a.saves);
+  const goalkeeper = { ...keepers[0], otherSaves: keepers[1].saves, tied: keepers[0].saves === keepers[1].saves };
+
   return {
     home: homeId, away: awayId, homeGoals, awayGoals, events, cards, subs,
     stats: { home: hs, away: as },
     bestPlayer: { name: best.name, teamId: bestTeam.id, rating: Number(rand(7.4, 9.6).toFixed(1)) },
+    goalkeeper,
   };
 }
 
