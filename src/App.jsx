@@ -181,10 +181,12 @@ export default function App() {
 
   if (!season) {
     return (
-      <main>
+      <main className="choose-main">
+        <div className="faixa faixa-neutra" aria-hidden="true"><span /><span /><span /></div>
         <header className="hero">
           <p className="eyebrow">Série A 2026 · 38 rodadas</p>
-          <h1>Mini Manager Brasileirão</h1>
+          <h1>Mini Manager <span className="title-club">Brasileirão</span></h1>
+          <p className="hero-subtitle m-only">Escolha seu clube e comande a temporada inteira.</p>
           <div className="intro">
             <p>Você é o treinador de um dos 20 clubes da Série A. São <strong>38 rodadas</strong>, ida e volta, contra todos os adversários oficiais.</p>
             <ol>
@@ -201,9 +203,9 @@ export default function App() {
               onMouseEnter={() => setPreviewId(c.id)} onFocus={() => setPreviewId(c.id)} onBlur={() => setPreviewId(null)}>
               <Crest club={c} size={64} />
               <strong>{c.name}</strong>
-              <span>{c.city}</span>
-              <span>Força {c.strength} · {difficulty(c.strength)}</span>
-              <span>Patrimônio inicial: {money(initialPatrimonio(c))}</span>
+              <span className="club-meta">{c.city} · Força {c.strength}</span>
+              <span className="club-difficulty">{difficulty(c.strength)}</span>
+              <span className="club-meta">Patrimônio inicial: {money(initialPatrimonio(c))}</span>
             </button>
           ))}
         </section>
@@ -214,7 +216,24 @@ export default function App() {
   }
 
   return (
-    <main>
+    <main className="app-main">
+      <div className="faixa" aria-hidden="true"><span /><span /><span /></div>
+      <section className="mobile-head m-only" style={{ "--club": club.color }}>
+        <h1>Mini Manager <span className="title-club">Brasileirão</span></h1>
+        <p className="mobile-subtitle">{club.name} · {finished ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`}</p>
+        <div className="season-progress" aria-label={`Progresso da temporada: ${season.round} de 38 rodadas jogadas`}>
+          <span style={{ width: `${(season.round / 38) * 100}%` }} />
+        </div>
+        <p className="saved-line">Temporada salva automaticamente neste aparelho.</p>
+        <div className="mobile-stats">
+          <span>Posição<strong>{myPosition}º</strong></span>
+          <span>Pontos<strong>{myRow.points}</strong></span>
+          <span>Patrimônio<strong>{money(season.patrimonio)}</strong></span>
+          <span>Moral<strong>{season.morale}</strong></span>
+          <span>Fôlego<strong>{season.fitness}</strong></span>
+          <span>Força do elenco<strong>{club.strength + season.bonus}</strong></span>
+        </div>
+      </section>
       <header className="topbar" style={{ "--club": club.color }}>
         <div className="topbar-club">
           <Crest club={club} size={52} />
@@ -290,6 +309,14 @@ export default function App() {
                 O {club.name} terminou em <strong>{myPosition}º lugar</strong>, com {myRow.points} pontos
                 ({myRow.wins}V {myRow.draws}E {myRow.losses}D). Campeão: <strong>{teamById[sorted[0].id].name}</strong>.
               </p>
+              <div className="final-stats m-only">
+                <span>Posição<strong>{myPosition}º</strong></span>
+                <span>Pontos<strong>{myRow.points}</strong></span>
+                <span>Campanha<strong>{myRow.wins}V {myRow.draws}E {myRow.losses}D</strong></span>
+                <span>Gols<strong>{myRow.gf} pró · {myRow.ga} contra</strong></span>
+                <span>Patrimônio<strong>{money(season.patrimonio)}</strong></span>
+                <span>Campeão<strong>{teamById[sorted[0].id].name}</strong></span>
+              </div>
               <pre className="summary">{buildSummary()}</pre>
               <div className="actions">
                 <button className="primary" onClick={shareSummary}>{copied ? "Resumo copiado!" : "Compartilhar / copiar resumo"}</button>
@@ -330,10 +357,24 @@ export default function App() {
             {FIXTURES.map((matches, i) => {
               const fixture = matches.find((m) => m.home === season.clubId || m.away === season.clubId);
               const played = season.results[i]?.find((m) => m.home === season.clubId || m.away === season.clubId);
+              const oppId = fixture.home === season.clubId ? fixture.away : fixture.home;
+              const myGoals = played ? (played.home === season.clubId ? played.homeGoals : played.awayGoals) : null;
+              const oppGoals = played ? (played.home === season.clubId ? played.awayGoals : played.homeGoals) : null;
+              const resultLetter = played ? (myGoals > oppGoals ? "V" : myGoals < oppGoals ? "D" : "E") : null;
               return (
                 <li key={i} className={played ? "played" : i === season.round ? "next" : ""}>
                   <span className="cal-round">R{i + 1}</span>
-                  {played ? <ScoreLine match={played} compact /> : <span>{teamById[fixture.home].name} x {teamById[fixture.away].name}</span>}
+                  <span className="cal-mobile m-only">
+                    {resultLetter
+                      ? <i className={`form-${resultLetter.toLowerCase()}`}>{resultLetter}</i>
+                      : <i className="form-pending">·</i>}
+                    <Crest club={teamById[oppId]} size={26} />
+                    <span className="cal-opp">{teamById[oppId].name}<small>{fixture.home === season.clubId ? "em casa" : "fora"}</small></span>
+                    <strong className="cal-score">{played ? `${myGoals} x ${oppGoals}` : "—"}</strong>
+                  </span>
+                  <span className="cal-desktop">
+                    {played ? <ScoreLine match={played} compact /> : <span>{teamById[fixture.home].name} x {teamById[fixture.away].name}</span>}
+                  </span>
                 </li>
               );
             })}
@@ -418,6 +459,9 @@ function ScoreLine({ match, compact }) {
   );
 }
 
+// Títulos de grupo das estatísticas (só aparecem no mobile, como no original).
+const STAT_GROUPS = { possession: "Controle do jogo", shots: "Ataque", passes: "Passe e duelos", saves: "Defesa" };
+
 const STAT_ROWS = [
   ["possession", "Posse de bola (%)"], ["shots", "Finalizações"], ["onTarget", "No alvo"],
   ["xg", "Gols esperados (xG)"], ["bigChances", "Grandes chances"], ["touchesBox", "Toques na área"],
@@ -466,10 +510,25 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
       </div>
       {note && <p className="hint">{note}</p>}
       <div className="matchup score-big">
-        <div><Crest club={home} size={92} /><strong>{home.name}</strong></div>
+        <div>
+          <Crest club={home} size={92} /><strong>{home.name}</strong>
+          <span className="score-goals m-only">
+            {match.events.filter((e) => e.teamId === match.home).map((e, i) => (
+              <span key={i}>⚽ {e.scorer} {e.minute}'</span>
+            ))}
+          </span>
+        </div>
         <span className="big-score">{match.homeGoals}<span className="big-score-x">x</span>{match.awayGoals}</span>
-        <div><Crest club={away} size={92} /><strong>{away.name}</strong></div>
+        <div>
+          <Crest club={away} size={92} /><strong>{away.name}</strong>
+          <span className="score-goals m-only">
+            {match.events.filter((e) => e.teamId === match.away).map((e, i) => (
+              <span key={i}>⚽ {e.scorer} {e.minute}'</span>
+            ))}
+          </span>
+        </div>
       </div>
+      <p className="fulltime-pill m-only">Fim de jogo</p>
       {(() => {
         const narrative = match.narrative ?? matchNarrative(match, { clubId, round, position, points });
         return narrative?.length ? (
@@ -523,6 +582,9 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
         <div>{match.events.filter((e) => e.teamId === match.home).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
         <div>{match.events.filter((e) => e.teamId === match.away).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
       </div>
+      <div className="possession-labels m-only" aria-hidden="true">
+        <strong>{match.stats.home.possession}%</strong><span>Posse de bola</span><strong>{match.stats.away.possession}%</strong>
+      </div>
       <div className="possession" aria-label="Posse de bola">
         <span style={{ width: `${match.stats.home.possession}%`, background: home.color }} />
         <span style={{ width: `${match.stats.away.possession}%`, background: away.color }} />
@@ -531,17 +593,21 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
         {STAT_ROWS.map(([key, label]) => {
           const h = match.stats.home[key], a = match.stats.away[key];
           const total = h + a || 1;
+          const group = STAT_GROUPS[key];
           return (
-            <div className="stat-row" key={key}>
-              <strong>{h}</strong>
-              <div className="stat-mid">
-                <span>{label}</span>
-                <div className="stat-bars">
-                  <i style={{ width: `${(h / total) * 100}%`, background: home.color }} />
-                  <i style={{ width: `${(a / total) * 100}%`, background: away.color }} />
+            <div className="stat-block" key={key}>
+              {group && <h4 className="stat-group m-only">{group}</h4>}
+              <div className="stat-row">
+                <strong>{h}</strong>
+                <div className="stat-mid">
+                  <span>{label}</span>
+                  <div className="stat-bars">
+                    <i style={{ width: `${(h / total) * 100}%`, background: home.color }} />
+                    <i style={{ width: `${(a / total) * 100}%`, background: away.color }} />
+                  </div>
                 </div>
+                <strong>{a}</strong>
               </div>
-              <strong>{a}</strong>
             </div>
           );
         })}
