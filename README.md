@@ -1,16 +1,23 @@
-# React + Vite
+# Mini Manager Brasileirão (fatia em React)
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Recriação em React do núcleo de um jogo de manager que concebi e testei
+iterativamente: temporada de 38 rodadas, 20 clubes da Série A, tabela ao
+vivo, simulação de rodadas com zebras ocasionais e salvamento automático.
 
-Currently, two official plugins are available:
+Nesta versão eu reconstruí pessoalmente a tabela, a simulação e a
+persistência, para praticar componentes, estado e efeitos em React.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## O que pratiquei
 
-## React Compiler
+- Componentes e props (`StandingsTable`, `TeamRow`)
+- Estado com `useState` e atualização imutável ao simular rodadas
+- `useEffect` + `localStorage` para salvar e restaurar a temporada
+- Ordenação da tabela pelos critérios do Brasileirão
+  (pontos, vitórias, saldo de gols e gols pró)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Como rodar
 
-## Expanding the Oxlint configuration
+    npm install
+    npm run dev
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+Depois abra http://localhost:5173 no navegador.
