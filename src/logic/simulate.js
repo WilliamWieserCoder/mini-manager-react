@@ -4,7 +4,11 @@ export const TACTICS = [
   { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás.", attack: 0.32, defense: -0.16, fitness: -7, morale: 2, cost: 0.4 },
   { id: "equilibrio", name: "Equilíbrio", desc: "Postura segura, sem exageros: o time joga o seu futebol.", attack: 0, defense: 0, fitness: -4, morale: 0, cost: 0 },
   { id: "retranca", name: "Retranca", desc: "Fecha a casinha: sofre menos, mas cria pouco e a torcida cobra.", attack: -0.28, defense: 0.3, fitness: -3, morale: -1, cost: 0 },
-  { id: "base", name: "Base e ousadia", desc: "Garotos da base: imprevisível, economiza patrimônio e pode surpreender.", attack: 0.08, defense: -0.05, fitness: -5, morale: 3, cost: -0.6 },
+  // Base: os titulares descansam enquanto a molecada joga, então o fôlego
+  // sobe de verdade (+5 da tática +5 de recuperação da rodada = +10 líquido,
+  // respeitando o teto de 100). A contrapartida é esportiva: time reserva,
+  // mais fraco dos dois lados do campo — usar sempre custa pontos.
+  { id: "base", name: "Base e ousadia", desc: "Molecada da base em campo e titulares descansando: fôlego +10 e economia de patrimônio, mas o time reserva é mais fraco e pode sofrer.", attack: -0.14, defense: -0.18, fitness: 5, morale: 2, cost: -0.6 },
 ];
 
 export const DECISIONS = {
