@@ -197,6 +197,7 @@ tr.zone-sula td:first-child { border-left: 5px solid #a78bfa; }
 tr.zone-relegation td:first-child { border-left: 5px solid #ef4444; }
 tr.row-highlight { background: color-mix(in srgb, var(--theme-accent) 20%, transparent) !important; }
 .zone-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 14px; padding: 0; margin: 14px 0 0; font-size: 13px; color: #94a3b8; }
+.zone-legend.footer-legend { justify-content: center; margin: 0 0 14px; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; }
 .dot.champion { background: #facc15; } .dot.libertadores { background: #22c55e; }
 .dot.pre { background: #38bdf8; } .dot.sula { background: #a78bfa; } .dot.relegation { background: #ef4444; }

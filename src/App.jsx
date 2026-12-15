@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { teams as CLUBS, teamById } from "./data/teams.js";
 import { StandingsTable } from "./components/StandingsTable";
+import { ZoneLegend } from "./components/ZoneLegend";
 import { Crest } from "./components/Crest";
 import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
@@ -456,6 +457,7 @@ function playRound() {
 function Footer() {
   return (
     <footer>
+      <ZoneLegend className="footer-legend" />
       <p>Mini Manager Brasileirão — jogo de fã, sem afiliação com clubes ou federações. Escudos e nomes pertencem aos seus donos.</p>
       <p className="signature">Criado por <strong>WilliamWieserCoder</strong></p>
       <p className="signature-links">

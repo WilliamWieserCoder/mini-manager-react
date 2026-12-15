@@ -1,5 +1,6 @@
 import { sortTable } from "../logic/simulate.js";
 import { TeamRow } from "./TeamRow";
+import { ZoneLegend } from "./ZoneLegend";
 
 export function StandingsTable({ teams, highlightId }) {
   const sorted = sortTable(teams);
@@ -15,13 +16,7 @@ export function StandingsTable({ teams, highlightId }) {
           ))}
         </tbody>
       </table>
-      <ul className="zone-legend">
-        <li><i className="dot champion" /> Campeão</li>
-        <li><i className="dot libertadores" /> Libertadores (1º–5º)</li>
-        <li><i className="dot pre" /> Pré-Libertadores (6º–7º)</li>
-        <li><i className="dot sula" /> Sul-Americana (8º–13º)</li>
-        <li><i className="dot relegation" /> Rebaixamento (17º–20º)</li>
-      </ul>
+      <ZoneLegend />
     </div>
   );
 }
