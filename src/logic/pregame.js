@@ -1,10 +1,11 @@
 import { teamById } from "../data/teams.js";
-import { sortTable, playerStats } from "./simulate.js";
-import { classicName } from "./narrative.js";
+import { sortTable } from "./simulate.js";
+import { classicName, art, Art, doClub, aoClub, peloClub, plural } from "./narrative.js";
 
 // Painel pré-jogo: informações e curiosidades do duelo, geradas dos dados
 // reais da temporada (tabela, resultados anteriores, artilharia). Textos
-// neutros, com variedade de frases e semente estável por confronto/rodada.
+// neutros, com bancos amplos de frases e semente estável por confronto/rodada,
+// para o mesmo duelo sempre mostrar o mesmo painel.
 
 function rng(seed) {
   let s = seed || 1;
@@ -54,6 +55,37 @@ function zoneOf(position) {
   return "meio da tabela";
 }
 
+// Artilheiro de um clube no campeonato, direto dos eventos (sem depender do
+// recorte top-15 da aba de artilharia).
+function clubTopScorer(results, clubId) {
+  const goals = new Map();
+  for (const roundMatches of results) {
+    for (const m of roundMatches) {
+      for (const e of m.events ?? []) {
+        if (e.teamId === clubId) goals.set(e.scorer, (goals.get(e.scorer) ?? 0) + 1);
+      }
+    }
+  }
+  let best = null;
+  for (const [name, n] of goals) if (!best || n > best.goals) best = { name, goals: n };
+  return best;
+}
+
+// Campanha como mandante/visitante, para curiosidades de mando de campo.
+function splitRecord(results, clubId, asHome) {
+  let played = 0, wins = 0, unbeaten = 0;
+  for (const roundMatches of results) {
+    const m = roundMatches.find((x) => (asHome ? x.home === clubId : x.away === clubId));
+    if (!m) continue;
+    played++;
+    const mine = asHome ? m.homeGoals : m.awayGoals;
+    const theirs = asHome ? m.awayGoals : m.homeGoals;
+    if (mine > theirs) wins++;
+    if (mine >= theirs) unbeaten++;
+  }
+  return { played, wins, unbeaten };
+}
+
 export function preMatchInfo({ fixture, table, results, round }) {
   const home = teamById[fixture.home];
   const away = teamById[fixture.away];
@@ -66,82 +98,147 @@ export function preMatchInfo({ fixture, table, results, round }) {
   const rand = rng(seedFrom(fixture, round));
   const pick = (arr) => arr[Math.floor(rand() * arr.length)];
   const classic = classicName(home.id, away.id);
+  const city = home.city.split("/")[0];
 
-  // Favorito: força + mando de campo.
+  // Favorito: força + mando de campo. O texto fala de futebol, não de número
+  // frio — a força só aparece de vez em quando, como referência rápida.
   const homeEdge = home.strength + 4 - away.strength;
   const favorite = Math.abs(homeEdge) <= 2 ? null : homeEdge > 0 ? home : away;
   const favoriteText = !favorite
     ? pick([
-        "Confronto equilibradíssimo no papel: forças parelhas e o mando de campo pode ser o fiel da balança.",
+        `Confronto equilibradíssimo no papel: forças parelhas e o mando de campo, em ${city}, pode ser o fiel da balança.`,
         "Sem favorito claro — os dois chegam em pé de igualdade e o detalhe vai decidir.",
+        `É daqueles jogos que ninguém crava: ${home.name} e ${away.name} se equivalem, e quem errar menos leva.`,
+        `Equilíbrio total no duelo. ${Art(home)} ${home.name} tem a torcida; ${art(away)} ${away.name}, a chance de aprontar fora de casa.`,
       ])
     : favorite === home
       ? pick([
-          `O ${home.name} é o favorito: joga em casa, diante da sua torcida, e tem força ${home.strength} contra ${away.strength} do ${away.name}.`,
-          `Favoritismo do mandante: o ${home.name} (força ${home.strength}) recebe o ${away.name} (força ${away.strength}) com a torcida empurrando.`,
+          `${Art(home)} ${home.name} é o favorito: joga em casa, diante da sua torcida, contra ${art(away)} ${away.name}, que precisará de uma atuação quase perfeita.`,
+          `Favoritismo do mandante em ${city}: ${art(home)} ${home.name} recebe ${art(away)} ${away.name} com a torcida empurrando e o elenco mais forte no papel.`,
+          `Em casa, ${art(home)} ${home.name} costuma mandar no jogo — e chega como favorito diante ${doClub(away)}. Mas Brasileirão adora uma zebra...`,
+          `O favoritismo é ${doClub(home)} (força ${home.strength} contra ${away.strength}), ainda mais com o mando de campo. Resta saber se o papel se confirma na grama.`,
         ])
       : pick([
-          `Mesmo fora de casa, o ${away.name} chega como favorito: força ${away.strength} contra ${home.strength} do ${home.name}. Mas mando de campo em Brasileirão pesa...`,
-          `O visitante é o favorito no papel — ${away.name} tem força ${away.strength} contra ${home.strength} do ${home.name} —, mas jogar fora de casa nunca é simples.`,
+          `Mesmo fora de casa, ${art(away)} ${away.name} chega como favorito. Mas mando de campo em Brasileirão pesa — e muito.`,
+          `O visitante é o favorito no papel, mas jogar em ${city} nunca é simples: ${art(home)} ${home.name} vai se fechar e esperar a chance de aprontar.`,
+          `${Art(away)} ${away.name} tem o elenco mais forte (força ${away.strength} contra ${home.strength}), só que favoritismo fora de casa é sempre uma promessa, não uma garantia.`,
+          `A lógica aponta para ${art(away)} ${away.name}; a arquibancada, para ${art(home)} ${home.name}. É esse o tempero do duelo.`,
         ]);
 
-  const curiosities = [];
+  // Curiosidades: cada uma entra com um tema, para nunca repetir assunto.
+  // A ordem final mistura prioridade e sorteio da semente, então painéis de
+  // rodadas diferentes não parecem carimbados.
+  const pool = [];
+  const add = (topic, priority, text) => pool.push({ topic, priority, text });
 
   if (classic) {
-    curiosities.push(pick([
+    add("classico", 100, pick([
       `É dia de ${classic}! Clássico não tem favorito: tem camisa, rivalidade e um estádio inteiro prendendo a respiração.`,
       `Hoje tem ${classic} — daqueles jogos que param a cidade e valem muito mais que três pontos para a torcida.`,
       `Respira fundo: é ${classic}. Em clássico, tabela e força viram detalhe diante da rivalidade.`,
+      `${classic} em ${city}: quem vencer dorme com a cidade nas mãos; quem perder, ouve provocação a semana inteira.`,
     ]));
   }
 
   if (played === 0) {
-    curiosities.push(pick([
+    add("estreia", 90, pick([
       `Estreia no campeonato! ${home.name} e ${away.name} entram em campo zerados, com a temporada inteira pela frente — primeira impressão também conta na tabela.`,
-      `Rodada de abertura: todo mundo com 0 pontos e o mesmo sonho. Quem largar vencendo já sai na frente na corrida.`,
+      "Rodada de abertura: todo mundo com 0 pontos e o mesmo sonho. Quem largar vencendo já sai na frente na corrida.",
+      `Primeiro capítulo da temporada em ${city}: ${home.name} e ${away.name} ainda são uma página em branco — hoje começa a história.`,
     ]));
   } else {
     const gap = Math.abs(homeRow.points - awayRow.points);
+    const ahead = homeRow.points >= awayRow.points ? home : away;
+    const behind = ahead === home ? away : home;
     if (gap === 0) {
-      curiosities.push(`Os dois estão empatados em pontos (${homeRow.points}) — quem vencer ultrapassa o rival direto na tabela.`);
+      add("tabela", 70, pick([
+        `Os dois estão empatados com ${plural(homeRow.points, "ponto", "pontos")} — quem vencer ultrapassa o rival direto e ainda ganha moral.`,
+        `Mesma pontuação, mesmo objetivo: ${home.name} e ${away.name} brigam ponto a ponto, e hoje um deles desempata essa história.`,
+      ]));
     } else if (gap <= 3) {
-      const ahead = homeRow.points > awayRow.points ? home : away;
-      const behind = ahead === home ? away : home;
-      curiosities.push(`Só ${gap} ponto(s) separam os dois: o ${ahead.name} (${Math.max(homeRow.points, awayRow.points)} pts) pode ver o ${behind.name} encostar de vez se tropeçar.`);
+      add("tabela", 70, pick([
+        gap === 1
+          ? `Só 1 ponto separa os dois: se ${art(behind)} ${behind.name} vencer, passa ${art(ahead)} ${ahead.name} na tabela.`
+          : `Só ${plural(gap, "ponto", "pontos")} separam os dois — ${art(ahead)} ${ahead.name} pode ver ${art(behind)} ${behind.name} encostar de vez se tropeçar.`,
+        `Confronto direto na tabela: ${art(ahead)} ${ahead.name} tem ${plural(Math.max(homeRow.points, awayRow.points), "ponto", "pontos")}, ${art(behind)} ${behind.name} vem logo atrás, com ${Math.min(homeRow.points, awayRow.points)}.`,
+      ]));
     } else if (gap >= 15) {
-      const ahead = homeRow.points > awayRow.points ? home : away;
-      curiosities.push(`São ${gap} pontos de distância na tabela — o ${ahead.name} vive outro campeonato, mas zebra adora um duelo assim.`);
+      add("tabela", 55, pick([
+        `São ${plural(gap, "ponto", "pontos")} de distância na tabela — ${art(ahead)} ${ahead.name} vive outro campeonato, mas zebra adora um duelo assim.`,
+        `No papel, um abismo de ${plural(gap, "ponto", "pontos")} separa os dois. Em campo, porém, são onze contra onze.`,
+      ]));
     }
 
     // Melhor ataque / defesa do campeonato envolvidos?
-    const bestAttack = [...table].sort((a, b) => b.gf - a.gf)[0];
-    const bestDefense = [...table].sort((a, b) => a.ga - b.ga)[0];
+    const bestAttack = [...table].sort((a, b) => b.gf - a.gf || a.ga - b.ga)[0];
+    const bestDefense = [...table].sort((a, b) => a.ga - b.ga || b.gf - a.gf)[0];
     if (bestAttack.gf > 0 && (bestAttack.id === home.id || bestAttack.id === away.id)) {
-      curiosities.push(`O ${teamById[bestAttack.id].name} tem o melhor ataque do Brasileirão até aqui, com ${bestAttack.gf} gols marcados.`);
+      const club = teamById[bestAttack.id];
+      const rival = club.id === home.id ? away : home;
+      add("ataque", 60, pick([
+        `${Art(club)} ${club.name} tem o melhor ataque do Brasileirão até aqui, com ${plural(bestAttack.gf, "gol marcado", "gols marcados")} — a defesa ${doClub(rival)} que se cuide.`,
+        `Ninguém balança mais as redes que ${art(club)} ${club.name}: já são ${plural(bestAttack.gf, "gol", "gols")} no campeonato.`,
+      ]));
     }
     if ((bestDefense.id === home.id || bestDefense.id === away.id) && played >= 3) {
-      curiosities.push(`A defesa menos vazada do campeonato é a do ${teamById[bestDefense.id].name}: só ${bestDefense.ga} gols sofridos em ${played} rodadas.`);
+      const club = teamById[bestDefense.id];
+      add("defesa", 60, pick([
+        `A defesa menos vazada do campeonato é ${doClub(club)}: só ${plural(bestDefense.ga, "gol sofrido", "gols sofridos")} em ${plural(played, "rodada", "rodadas")}. Furar esse bloqueio é missão das mais ingratas.`,
+        `Muralha: ${art(club)} ${club.name} sofreu apenas ${plural(bestDefense.ga, "gol", "gols")} até aqui, a melhor marca defensiva do Brasileirão.`,
+      ]));
     }
 
-    // Artilheiros de cada lado.
-    const { scorers } = playerStats(results);
-    for (const club of [home, away]) {
-      const top = scorers.find((p) => p.teamId === club.id);
-      if (top && top.goals >= 3) {
-        curiosities.push(`Olho nele: ${top.name} é o artilheiro do ${club.name} no campeonato, com ${top.goals} gols.`);
-        break;
-      }
+    // Artilheiros de cada lado (o mais relevante dos dois).
+    const scorers = [home, away]
+      .map((club) => ({ club, top: clubTopScorer(results, club.id) }))
+      .filter((x) => x.top && x.top.goals >= 3)
+      .sort((a, b) => b.top.goals - a.top.goals);
+    if (scorers.length) {
+      const { club, top } = scorers[0];
+      add("artilheiro", 65, pick([
+        `Olho nele: ${top.name} é o artilheiro ${doClub(club)} no campeonato, com ${plural(top.goals, "gol", "gols")}. Se derem espaço, ele guarda.`,
+        `O homem-gol ${doClub(club)} atende por ${top.name}: ${plural(top.goals, "gol", "gols")} na temporada e faro apurado dentro da área.`,
+        `Quem pode decidir é ${top.name}, artilheiro ${doClub(club)} com ${plural(top.goals, "gol marcado", "gols marcados")} até aqui.`,
+      ]));
     }
 
-    // Sequências.
+    // Sequências dos dois lados.
     for (const club of [home, away]) {
       const form = recentForm(results, club.id, 38);
       const unbeaten = streak(form, "invicto");
       const winless = streak(form, "sem-vencer");
       const wins = streak(form, "vitorias");
-      if (wins >= 3) { curiosities.push(`O ${club.name} vem embalado: ${wins} vitórias seguidas e moral lá em cima.`); break; }
-      if (unbeaten >= 5) { curiosities.push(`O ${club.name} está invicto há ${unbeaten} jogos — sequência que impõe respeito.`); break; }
-      if (winless >= 4) { curiosities.push(`Pressão no ${club.name}: já são ${winless} jogos sem vencer, e a torcida cobra reação.`); break; }
+      if (wins >= 3) {
+        add(`sequencia-${club.id}`, 75, pick([
+          `${Art(club)} ${club.name} vem embalado: ${plural(wins, "vitória seguida", "vitórias seguidas")} e moral lá em cima. Parar esse embalo é o desafio do adversário.`,
+          `Sequência quente ${doClub(club)}: ${plural(wins, "triunfo consecutivo", "triunfos consecutivos")}. Time que entra em campo acreditando que não perde.`,
+        ]));
+      } else if (unbeaten >= 5) {
+        add(`sequencia-${club.id}`, 68, pick([
+          `${Art(club)} ${club.name} está invicto há ${plural(unbeaten, "jogo", "jogos")} — sequência que impõe respeito em qualquer adversário.`,
+          `Faz ${plural(unbeaten, "rodada", "rodadas")} que ninguém vence ${art(club)} ${club.name}. A invencibilidade virou escudo e motivação.`,
+        ]));
+      } else if (winless >= 4) {
+        add(`sequencia-${club.id}`, 72, pick([
+          `Pressão ${doClub(club)}: já são ${plural(winless, "jogo", "jogos")} sem vencer, e a torcida cobra reação imediata.`,
+          `O jejum ${doClub(club)} preocupa: ${plural(winless, "rodada", "rodadas")} sem vitória. Hoje, qualquer tropeço vira crise.`,
+        ]));
+      }
+    }
+
+    // Mando de campo: fortaleza do mandante ou visitante indigesto.
+    const homeSplit = splitRecord(results, home.id, true);
+    const awaySplit = splitRecord(results, away.id, false);
+    if (homeSplit.played >= 4 && homeSplit.unbeaten === homeSplit.played) {
+      add("mando", 62, pick([
+        `${Art(home)} ${home.name} ainda não perdeu em casa neste campeonato: ${plural(homeSplit.played, "jogo", "jogos")} como mandante e nenhuma derrota. ${city} virou fortaleza.`,
+        `Jogar em ${city} tem sido um pesadelo para os visitantes — ${art(home)} ${home.name} segue invicto diante da sua torcida.`,
+      ]));
+    } else if (awaySplit.played >= 4 && awaySplit.wins >= Math.ceil(awaySplit.played * 0.6)) {
+      add("mando", 62, pick([
+        `${Art(away)} ${away.name} é visitante indigesto: venceu ${awaySplit.wins} dos ${plural(awaySplit.played, "jogo", "jogos")} fora de casa. Mando de campo, para eles, é detalhe.`,
+        `Fora de casa é que ${art(away)} ${away.name} gosta: ${plural(awaySplit.wins, "vitória", "vitórias")} como visitante até aqui.`,
+      ]));
     }
 
     // Confronto anterior na temporada (returno).
@@ -150,38 +247,98 @@ export function preMatchInfo({ fixture, table, results, round }) {
         (m.home === home.id && m.away === away.id) || (m.home === away.id && m.away === home.id));
       if (firstLeg) {
         const fh = teamById[firstLeg.home], fa = teamById[firstLeg.away];
-        curiosities.push(pick([
-          `No primeiro turno, deu ${fh.name} ${firstLeg.homeGoals} x ${firstLeg.awayGoals} ${fa.name}. Hoje tem revanche — ou confirmação.`,
+        const firstWinner = firstLeg.homeGoals === firstLeg.awayGoals ? null
+          : firstLeg.homeGoals > firstLeg.awayGoals ? fh : fa;
+        add("reencontro", 80, pick([
+          firstWinner
+            ? `No primeiro turno, ${art(firstWinner)} ${firstWinner.name} levou a melhor: ${fh.name} ${firstLeg.homeGoals} x ${firstLeg.awayGoals} ${fa.name}. Hoje tem revanche — ou confirmação.`
+            : `No primeiro turno, tudo igual: ${fh.name} ${firstLeg.homeGoals} x ${firstLeg.awayGoals} ${fa.name}. Quem desempata esse duelo no returno?`,
           `Reencontro: no turno, ${fh.name} ${firstLeg.homeGoals} x ${firstLeg.awayGoals} ${fa.name}. Quem leva o segundo capítulo?`,
+          `Os dois já se enfrentaram nesta temporada e o placar foi ${fh.name} ${firstLeg.homeGoals} x ${firstLeg.awayGoals} ${fa.name}. Memória fresca dos dois lados.`,
         ]));
       }
     }
   }
 
-  // O que está em jogo.
+  // Ordena por prioridade com um toque de sorteio e fica com até 3 temas.
+  const curiosities = pool
+    .map((c) => ({ ...c, score: c.priority + rand() * 18 }))
+    .sort((a, b) => b.score - a.score)
+    .filter((c, i, arr) => arr.findIndex((x) => x.topic === c.topic) === i)
+    .slice(0, 3)
+    .map((c) => c.text);
+
+  // O que está em jogo, conforme rodada e zonas dos dois clubes.
+  const topZone = (pos) => pos <= 5;
+  const dropZone = (pos) => pos >= 17;
   let stakes;
   if (round === 38) {
-    stakes = "Rodada final! É o último capítulo da temporada: título, vagas continentais e rebaixamento se decidem hoje.";
+    stakes = pick([
+      "Rodada final! É o último capítulo da temporada: título, vagas continentais e rebaixamento se decidem hoje.",
+      "Última rodada do campeonato: depois do apito final, não há mais conserto. É tudo ou nada.",
+    ]);
   } else if (round >= 34) {
     stakes = pick([
       "Reta final do campeonato: cada ponto vale ouro na briga por título, Libertadores e contra o rebaixamento.",
       "Faltam poucas rodadas e não há mais margem para erro — é jogo de decisão.",
+      `Contagem regressiva: restam ${plural(39 - round, "rodada", "rodadas")} e cada resultado redesenha a tabela.`,
     ]);
-  } else if (homePos <= 5 && awayPos <= 5 && played >= 5) {
-    stakes = "Duelo direto na parte de cima: os dois estão na zona da Libertadores e quem vencer ganha fôlego na briga pelo topo.";
-  } else if (homePos >= 17 && awayPos >= 17 && played >= 5) {
-    stakes = "Confronto direto contra o rebaixamento: perder aqui complica — e muito — a vida na tabela.";
+  } else if (classic && played >= 3) {
+    stakes = pick([
+      "Além dos três pontos, está em jogo o orgulho da torcida — clássico se ganha também na arquibancada.",
+      "Vale três pontos na tabela e uma semana inteira de paz (ou de provocação) fora dela.",
+    ]);
+  } else if (topZone(homePos) && topZone(awayPos) && played >= 5) {
+    stakes = pick([
+      "Duelo direto na parte de cima: os dois estão na zona da Libertadores e quem vencer ganha fôlego na briga pelo topo.",
+      "Confronto de G5: vencer aqui é abrir distância de um rival direto na corrida continental.",
+    ]);
+  } else if (dropZone(homePos) && dropZone(awayPos) && played >= 5) {
+    stakes = pick([
+      "Confronto direto contra o rebaixamento: perder aqui complica — e muito — a vida na tabela.",
+      "Jogo de seis pontos na parte de baixo: quem vencer respira; quem perder, afunda.",
+    ]);
+  } else if ((topZone(homePos) && dropZone(awayPos)) || (dropZone(homePos) && topZone(awayPos))) {
+    const top = topZone(homePos) ? home : away;
+    const bottom = top === home ? away : home;
+    stakes = played >= 5
+      ? pick([
+          `Extremos da tabela se encontram: ${art(top)} ${top.name} defende lugar no G5, enquanto ${art(bottom)} ${bottom.name} luta para sair do Z4. Motivação não falta de nenhum lado.`,
+          `Para ${art(top)} ${top.name}, é jogo de se firmar no topo; para ${art(bottom)} ${bottom.name}, é questão de sobrevivência.`,
+        ])
+      : pick([
+          "Três pontos que podem mudar o humor da semana e a posição na tabela.",
+          "Jogo para somar e subir: no Brasileirão, quem pisca perde posição.",
+        ]);
   } else if ((homePos === 1 || awayPos === 1) && played >= 5) {
     const leader = homePos === 1 ? home : away;
-    stakes = `O líder ${leader.name} entra em campo defendendo a ponta — todo mundo quer derrubar quem está no topo.`;
+    stakes = pick([
+      `O líder ${leader.name} entra em campo defendendo a ponta — todo mundo quer derrubar quem está no topo.`,
+      `Quem manda no campeonato é ${art(leader)} ${leader.name}, e manter a liderança passa por vencer esse duelo.`,
+    ]);
   } else if (round === 19) {
     stakes = "Última rodada do primeiro turno: fechar a metade do campeonato bem posicionado faz diferença no returno.";
   } else if (round === 20) {
     stakes = "Começa o returno: agora é jogo de volta contra todo mundo, e cada tropeço custa mais caro.";
+  } else if (played >= 8 && (homePos <= 7 || awayPos <= 7)) {
+    stakes = pick([
+      "Na briga pelas vagas continentais, tropeçar contra rival direto custa dobrado.",
+      "Cada ponto aproxima ou afasta da Libertadores — e a concorrência não espera ninguém.",
+    ]);
+  } else if (played < 5) {
+    stakes = pick([
+      "Começo de campeonato é terra de ninguém: quem somar cedo ganha tranquilidade para o resto da temporada.",
+      "Ainda é cedo, mas ponto perdido agora faz falta lá na frente — ninguém quer largar atrás.",
+      `Em ${city}, ${art(home)} ${home.name} quer fazer valer o mando; ${art(away)} ${away.name} sonha em voltar para casa com pontos na bagagem.`,
+      "As primeiras rodadas desenham o humor da temporada: vencer embala, perder acende o sinal amarelo.",
+    ]);
   } else {
     stakes = pick([
       "Três pontos que podem mudar o humor da semana e a posição na tabela.",
       "Jogo para somar e subir: no Brasileirão, quem pisca perde posição.",
+      `Em ${city}, ${art(home)} ${home.name} quer fazer valer o mando; ${art(away)} ${away.name} sonha em voltar para casa com pontos na bagagem.`,
+      "Campeonato longo se constrói rodada a rodada — e essa vale tanto quanto qualquer final.",
+      `${Art(home)} ${home.name} joga pela afirmação em casa; ${art(away)} ${away.name}, para provar que pode pontuar em qualquer estádio.`,
     ]);
   }
 
@@ -189,7 +346,7 @@ export function preMatchInfo({ fixture, table, results, round }) {
     classic,
     favoriteText,
     stakes,
-    curiosities: curiosities.slice(0, 3),
+    curiosities,
     home: { club: home, position: homePos, row: homeRow, form: recentForm(results, home.id), zone: zoneOf(homePos) },
     away: { club: away, position: awayPos, row: awayRow, form: recentForm(results, away.id), zone: zoneOf(awayPos) },
     played,

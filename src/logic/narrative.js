@@ -4,6 +4,7 @@ import { teamById } from "../data/teams.js";
 // Determinística: a mesma partida sempre gera o mesmo texto (semente derivada
 // do confronto, placar e eventos), então relatórios antigos salvos sem
 // descrição ganham a narrativa na hora, sem mudar a cada renderização.
+// Textos neutros: nenhum clube recebe tratamento especial.
 
 const CLASSICS = {
   "gremio|internacional": "Grenal",
@@ -27,6 +28,17 @@ const CLASSICS = {
 export function classicName(homeId, awayId) {
   return CLASSICS[[homeId, awayId].sort().join("|")] ?? null;
 }
+
+// Artigo definido de cada clube ("o Grêmio", "a Chapecoense", "a Vitória").
+const FEMININE = new Set(["chapecoense", "vitoria"]);
+export const art = (club) => (FEMININE.has(club.id) ? "a" : "o");
+export const Art = (club) => (FEMININE.has(club.id) ? "A" : "O");
+export const doClub = (club) => `${FEMININE.has(club.id) ? "da" : "do"} ${club.name}`;
+export const aoClub = (club) => `${FEMININE.has(club.id) ? "à" : "ao"} ${club.name}`;
+export const peloClub = (club) => `${FEMININE.has(club.id) ? "pela" : "pelo"} ${club.name}`;
+
+// Pluralização simples: plural(1, "gol", "gols") -> "1 gol".
+export const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
 function seedFrom(match, round) {
   const raw = [
@@ -74,16 +86,20 @@ export function matchNarrative(match, context = {}) {
   const classic = classicName(match.home, match.away);
   const zebra = winner && winner.strength + 8 <= loser.strength;
   const favoriteStumble = winner && loser.strength + 8 <= winner.strength && margin <= 1;
-  const goleada = margin >= 3 || winnerGoals >= 4;
+  const goleada = winner && (margin >= 3 || winnerGoals >= 4);
+  const awayWin = winner && winner.id === away.id;
 
   // Linha do tempo do placar: quem saiu na frente, virada, empate tardio.
   let h = 0, a = 0, firstScorer = null, comeback = false, lateEqualizer = null, lateWinner = null;
+  let ledByTwo = false, equalizers = 0;
   const scorerCount = new Map();
   for (const e of events) {
     const before = h - a;
     if (e.teamId === match.home) h++; else a++;
     if (!firstScorer) firstScorer = e;
     scorerCount.set(e.scorer, (scorerCount.get(e.scorer) ?? 0) + 1);
+    if (Math.abs(h - a) >= 2) ledByTwo = true;
+    if (before !== 0 && h === a) equalizers++;
     if (winner && ((winner === home && before < 0 && h > a) || (winner === away && before > 0 && a > h))) comeback = true;
     if (draw && e.minute >= 85 && h === a && total > 0) lateEqualizer = e;
     if (!draw && e.minute >= 85 && Math.abs(h - a) === 1 && e.teamId === winner.id) lateWinner = e;
@@ -92,9 +108,12 @@ export function matchNarrative(match, context = {}) {
   const brace = [...scorerCount.entries()].find(([, n]) => n === 2);
   const reds = cards.filter((c) => c.type === "vermelho");
   const earlyGoal = firstScorer && firstScorer.minute <= 10;
+  const firstTeam = firstScorer ? teamById[firstScorer.teamId] : null;
 
   const scoreText = `${home.name} ${hg} x ${ag} ${away.name}`;
   const paragraphs = [];
+  // Eventos já citados na abertura, para o roteiro não repetir a mesma jogada.
+  const mentioned = new Set();
 
   // Abertura: o tom da crônica conforme o roteiro do jogo.
   let opening;
@@ -102,156 +121,285 @@ export function matchNarrative(match, context = {}) {
     opening = pick([
       `Que ${classic}, senhoras e senhores! ${scoreText}, num jogo que teve de tudo e deixou a torcida sem fôlego até o apito final.`,
       `Clássico é clássico — e esse ${classic} entregou tudo: ${scoreText}, com emoção do primeiro ao último minuto.`,
+      `Quem gosta de futebol saiu de alma lavada desse ${classic}: ${scoreText}, ${plural(total, "gol", "gols")} e uma rivalidade que pegou fogo em campo.`,
+      `Noite de ${classic} daquelas para guardar: ${scoreText}, com os dois lados se recusando a aceitar a derrota.`,
+    ]);
+  } else if (classic && draw) {
+    opening = pick([
+      `${classic} sem vencedor: ${scoreText}. Ninguém saiu feliz de verdade, mas também ninguém saiu de cabeça baixa.`,
+      `Honras divididas no ${classic}. O ${hg} a ${ag} resume um duelo tenso, de marcação forte e pouquíssimo espaço para respirar.`,
+      `Empate no ${classic}: ${scoreText}. Clássico assim não se explica só pelo placar — foi coração na boca do início ao fim.`,
     ]);
   } else if (classic) {
     opening = pick([
-      `No ${classic}, quem levou a melhor foi ${winner ? `o ${winner.name}` : "ninguém: honras divididas"} — ${scoreText}, num duelo tenso, de marcação forte e coração na boca.`,
+      `No ${classic}, quem levou a melhor foi ${art(winner)} ${winner.name}: ${scoreText}, num duelo tenso, de marcação forte e coração na boca.`,
       `${classic} não se joga, se vence — e o placar de ${scoreText} conta só parte da história de um confronto pegado do início ao fim.`,
+      `A cidade amanhece de uma cor só depois desse ${classic}: ${scoreText}, vitória ${doClub(winner)} num jogo de nervos à flor da pele.`,
+      `Rivalidade em estado puro no ${classic}. ${scoreText} — e a festa, dessa vez, é ${doClub(winner)}.`,
     ]);
   } else if (zebra) {
     opening = pick([
-      `ZEBRAÇA no Brasileirão! O ${winner.name} derrubou o gigante ${loser.name} por ${winnerGoals} a ${loserGoals} e calou quem achava que os três pontos já tinham dono.`,
-      `Ninguém apostava, mas o futebol adora contrariar: ${scoreText}. O ${winner.name} fez o jogo da vida e derrubou o favorito ${loser.name}.`,
-      `O gigante caiu! ${scoreText} — atuação heroica do ${winner.name}, que encarou o ${loser.name} de igual para igual e saiu com uma vitória para guardar na memória.`,
+      `ZEBRAÇA no Brasileirão! ${Art(winner)} ${winner.name} derrubou o gigante ${loser.name} por ${winnerGoals} a ${loserGoals} e calou quem achava que os três pontos já tinham dono.`,
+      `Ninguém apostava, mas o futebol adora contrariar: ${scoreText}. ${Art(winner)} ${winner.name} fez o jogo da vida e derrubou o favorito ${loser.name}.`,
+      `O gigante caiu! ${scoreText} — atuação heroica ${doClub(winner)}, que encarou ${art(loser)} ${loser.name} de igual para igual e saiu com uma vitória para guardar na memória.`,
+      `É para isso que o Brasileirão é o campeonato mais imprevisível do mundo: ${scoreText}, com ${art(winner)} ${winner.name} aprontando para cima ${doClub(loser)}.`,
+      awayWin
+        ? `Silêncio na casa ${doClub(loser)}: ${scoreText}. ${Art(winner)} ${winner.name} veio, viu e venceu o favorito fora de casa.`
+        : `A torcida empurrou e o improvável aconteceu: ${scoreText}. ${Art(winner)} ${winner.name} derrubou o favorito ${loser.name} diante do seu povo.`,
     ]);
   } else if (goleada) {
     opening = pick([
-      `Show de bola! O ${winner.name} atropelou o ${loser.name} por ${winnerGoals} a ${loserGoals} e transformou a partida em festa.`,
-      `Foi passeio: ${scoreText}. O ${winner.name} dominou do apito inicial ao final e não deu a menor chance ao ${loser.name}.`,
-      `Goleada daquelas para embalar a semana: ${scoreText}, com o ${winner.name} sobrando em campo e o ${loser.name} sem resposta.`,
+      `Show de bola! ${Art(winner)} ${winner.name} atropelou ${art(loser)} ${loser.name} por ${winnerGoals} a ${loserGoals} e transformou a partida em festa.`,
+      `Foi passeio: ${scoreText}. ${Art(winner)} ${winner.name} dominou do apito inicial ao final e não deu a menor chance ${aoClub(loser)}.`,
+      `Goleada daquelas para embalar a semana: ${scoreText}, com ${art(winner)} ${winner.name} sobrando em campo e ${art(loser)} ${loser.name} sem resposta.`,
+      `Noite para esquecer ${doClub(loser)} e para emoldurar ${doClub(winner)}: ${scoreText}, um atropelo do primeiro ao último minuto.`,
+      awayWin
+        ? `Goleada fora de casa tem um sabor especial: ${scoreText}. ${Art(winner)} ${winner.name} não tomou conhecimento do mando de campo ${doClub(loser)}.`
+        : `A torcida fez a festa em casa: ${scoreText}. ${Art(winner)} ${winner.name} foi impiedoso e construiu a goleada sem tirar o pé.`,
     ]);
   } else if (comeback) {
     opening = pick([
-      `Virada espetacular! O ${winner.name} saiu atrás, não se entregou e buscou o ${winnerGoals} a ${loserGoals} sobre o ${loser.name} na base da raça.`,
-      `Quem saiu do estádio mais cedo perdeu o melhor: depois de estar perdendo, o ${winner.name} virou para ${winnerGoals} a ${loserGoals} diante do ${loser.name}.`,
+      `Virada espetacular! ${Art(winner)} ${winner.name} saiu atrás, não se entregou e buscou o ${winnerGoals} a ${loserGoals} sobre ${art(loser)} ${loser.name} na base da raça.`,
+      `Quem saiu do estádio mais cedo perdeu o melhor: depois de estar perdendo, ${art(winner)} ${winner.name} virou para ${winnerGoals} a ${loserGoals} diante ${doClub(loser)}.`,
+      `O jogo parecia perdido, mas ${art(winner)} ${winner.name} tinha outros planos: virada por ${winnerGoals} a ${loserGoals} sobre ${art(loser)} ${loser.name}, daquelas que mudam o ânimo de uma temporada.`,
+      `Futebol não aceita roteiro pronto: ${art(loser)} ${loser.name} saiu na frente, mas quem riu por último foi ${art(winner)} ${winner.name}, ${winnerGoals} a ${loserGoals}.`,
     ]);
   } else if (lateWinner) {
+    mentioned.add(lateWinner);
     opening = pick([
-      `No apagar das luzes! Gol de ${lateWinner.scorer} aos ${lateWinner.minute} minutos decidiu: ${scoreText}, e a torcida do ${winner.name} foi à loucura.`,
-      `Futebol é cruel e maravilhoso ao mesmo tempo: quando tudo indicava o empate, ${lateWinner.scorer} apareceu aos ${lateWinner.minute}' e deu a vitória ao ${winner.name} por ${winnerGoals} a ${loserGoals}.`,
+      `No apagar das luzes! Gol de ${lateWinner.scorer} aos ${lateWinner.minute} minutos decidiu: ${scoreText}, e a torcida ${doClub(winner)} foi à loucura.`,
+      `Futebol é cruel e maravilhoso ao mesmo tempo: quando tudo indicava o empate, ${lateWinner.scorer} apareceu aos ${lateWinner.minute}' e deu a vitória ${aoClub(winner)} por ${winnerGoals} a ${loserGoals}.`,
+      `Segura esse coração! Aos ${lateWinner.minute} minutos, ${lateWinner.scorer} fez o gol que valeu três pontos: ${scoreText}.`,
+      `O relógio já era inimigo, mas ${lateWinner.scorer} não quis saber: gol aos ${lateWinner.minute}' e vitória ${doClub(winner)} por ${winnerGoals} a ${loserGoals} sobre ${art(loser)} ${loser.name}.`,
     ]);
   } else if (lateEqualizer) {
+    mentioned.add(lateEqualizer);
+    const saved = teamById[lateEqualizer.teamId];
     opening = pick([
-      `Empate com sabor de vitória! Aos ${lateEqualizer.minute} minutos, ${lateEqualizer.scorer} salvou o ${teamById[lateEqualizer.teamId].name} e decretou o ${hg} a ${ag} num final de jogo eletrizante.`,
+      `Empate com sabor de vitória! Aos ${lateEqualizer.minute} minutos, ${lateEqualizer.scorer} salvou ${art(saved)} ${saved.name} e decretou o ${hg} a ${ag} num final de jogo eletrizante.`,
       `Quando a derrota parecia certa, ${lateEqualizer.scorer} surgiu aos ${lateEqualizer.minute}' para empatar: ${scoreText}. Que final de partida!`,
+      `Nunca conte um time como morto antes do apito final: ${lateEqualizer.scorer}, aos ${lateEqualizer.minute} minutos, buscou o empate ${doClub(saved)} — ${scoreText}.`,
     ]);
   } else if (total === 0) {
     opening = pick([
       `Zero a zero de tirar o fôlego: ${home.name} e ${away.name} travaram um duelo de defesas, com chances dos dois lados e os goleiros trabalhando dobrado.`,
       `Placar em branco, mas longe de ser jogo morno: ${home.name} e ${away.name} se anularam num 0 a 0 de muita entrega e pouca pontaria.`,
+      `Faltou o gol, sobrou tensão: ${home.name} e ${away.name} ficaram no 0 a 0, num jogo em que cada ataque parecia o último.`,
+      `Os goleiros foram os protagonistas do 0 a 0 entre ${home.name} e ${away.name} — quando a bola não entra, quem brilha é quem defende.`,
+    ]);
+  } else if (draw && total >= 4) {
+    opening = pick([
+      `Que jogo! ${scoreText}, ${plural(total, "gol", "gols")} e ninguém disposto a aceitar a derrota — empate daqueles que valem o ingresso.`,
+      `Troca-troca de gols e honras divididas: ${scoreText}. Se todo empate fosse assim, ninguém reclamaria.`,
+      `${scoreText} num duelo aberto, de área a área. Os dois ataques brilharam; as defesas, nem tanto.`,
     ]);
   } else if (draw) {
     opening = pick([
       `Jogo lá e cá, emoção até o fim e honras divididas: ${scoreText}, num empate que nenhum dos dois pode chamar de injusto.`,
       `${scoreText} — empate movimentado, com os dois times buscando a vitória até o último lance.`,
+      `Ninguém merecia perder, e ninguém perdeu: ${scoreText}, num confronto equilibrado do início ao fim.`,
+      equalizers >= 2
+        ? `O placar mudou de dono o jogo inteiro até fechar em ${hg} a ${ag}: ${home.name} e ${away.name} protagonizaram um empate de tirar o fôlego.`
+        : `Empate justo no fim das contas: ${scoreText}, com ${home.name} e ${away.name} se alternando no domínio da partida.`,
     ]);
   } else if (favoriteStumble) {
     opening = pick([
-      `Sufoco do favorito! O ${winner.name} venceu o ${loser.name} por ${winnerGoals} a ${loserGoals}, mas precisou suar muito mais do que o esperado.`,
-      `Vitória com gosto de alívio: ${scoreText}. O ${winner.name} confirmou o favoritismo, mas o ${loser.name} vendeu caro a derrota.`,
+      `Sufoco do favorito! ${Art(winner)} ${winner.name} venceu ${art(loser)} ${loser.name} por ${winnerGoals} a ${loserGoals}, mas precisou suar muito mais do que o esperado.`,
+      `Vitória com gosto de alívio: ${scoreText}. ${Art(winner)} ${winner.name} confirmou o favoritismo, mas ${art(loser)} ${loser.name} vendeu caro a derrota.`,
+      `No papel era tranquilo; em campo, foi um parto. ${Art(winner)} ${winner.name} bateu ${art(loser)} ${loser.name} por ${winnerGoals} a ${loserGoals} e saiu de campo respirando fundo.`,
+      `${Art(loser)} ${loser.name} quase aprontou: ${scoreText}, com ${art(winner)} ${winner.name} garantindo os três pontos no sufoco.`,
     ]);
   } else {
     opening = pick([
-      `Vitória do ${winner.name}: ${scoreText}, em partida que premiou quem foi mais eficiente nas chances criadas.`,
-      `${scoreText}. O ${winner.name} controlou os momentos decisivos e garantiu os três pontos diante do ${loser.name}.`,
-      `Três pontos na conta do ${winner.name}: ${winnerGoals} a ${loserGoals} sobre o ${loser.name}, num jogo de detalhes.`,
+      `Vitória ${doClub(winner)}: ${scoreText}, em partida que premiou quem foi mais eficiente nas chances criadas.`,
+      `${scoreText}. ${Art(winner)} ${winner.name} controlou os momentos decisivos e garantiu os três pontos diante ${doClub(loser)}.`,
+      `Três pontos na conta ${doClub(winner)}: ${winnerGoals} a ${loserGoals} sobre ${art(loser)} ${loser.name}, num jogo de detalhes.`,
+      awayWin
+        ? `Vitória de visitante tem valor dobrado: ${scoreText}, com ${art(winner)} ${winner.name} calando a casa ${doClub(loser)}.`
+        : `Em casa, quem manda é ${art(winner)} ${winner.name}: ${scoreText} e mais três pontos diante da sua torcida.`,
+      margin === 1
+        ? `Jogo apertado até o fim, decidido no detalhe: ${scoreText}, vitória ${doClub(winner)} sobre ${art(loser)} ${loser.name}.`
+        : `${Art(winner)} ${winner.name} foi superior e traduziu isso no placar: ${scoreText}.`,
     ]);
   }
   paragraphs.push(opening);
 
-  // O roteiro dos gols.
-  if (events.length > 0) {
+  // O roteiro dos gols, em ordem cronológica e sem repetir a abertura.
+  const storyEvents = events.filter((e) => !mentioned.has(e));
+  if (storyEvents.length > 0) {
     const parts = [];
-    if (earlyGoal) {
+    const first = storyEvents[0];
+    const isOpener = first === firstScorer;
+    if (isOpener && earlyGoal) {
       parts.push(pick([
-        `O jogo mal tinha começado e ${firstScorer.scorer} já balançava as redes aos ${firstScorer.minute} minutos${firstScorer.assist ? `, após assistência de ${firstScorer.assist}` : ""}, incendiando a partida.`,
-        `Gol relâmpago: ${firstScorer.scorer} abriu o placar aos ${firstScorer.minute}'${firstScorer.assist ? ` servido por ${firstScorer.assist}` : ""} e mudou o roteiro do confronto.`,
+        `O jogo mal tinha começado e ${first.scorer} já balançava as redes aos ${first.minute} minutos${first.assist ? `, após assistência de ${first.assist}` : ""}, incendiando a partida ${peloClub(firstTeam)}.`,
+        `Gol relâmpago: ${first.scorer} abriu o placar aos ${first.minute}'${first.assist ? ` servido por ${first.assist}` : ""} e obrigou todo mundo a recalcular os planos.`,
+        `Nem deu tempo de sentar: aos ${first.minute} minutos, ${first.scorer} colocou ${art(firstTeam)} ${firstTeam.name} na frente${first.assist ? `, com passe de ${first.assist}` : ""}.`,
       ]));
-    } else if (firstScorer) {
+    } else if (isOpener && first.minute >= 70 && total === 1) {
       parts.push(pick([
-        `Quem abriu o placar foi ${firstScorer.scorer}, aos ${firstScorer.minute} minutos${firstScorer.assist ? `, com assistência de ${firstScorer.assist}` : ""}.`,
-        `O primeiro grito de gol veio aos ${firstScorer.minute}', com ${firstScorer.scorer}${firstScorer.assist ? ` completando a jogada de ${firstScorer.assist}` : ""}.`,
+        `O gol solitário só saiu aos ${first.minute} minutos, dos pés de ${first.scorer}${first.assist ? `, após jogada de ${first.assist}` : ""} — paciência premiada.`,
+        `Depois de muito martelar, ${first.scorer} finalmente furou o bloqueio aos ${first.minute}'${first.assist ? `, servido por ${first.assist}` : ""}.`,
+      ]));
+    } else if (isOpener) {
+      parts.push(pick([
+        `Quem abriu o placar foi ${first.scorer}, aos ${first.minute} minutos${first.assist ? `, com assistência de ${first.assist}` : ""}.`,
+        `O primeiro grito de gol veio aos ${first.minute}', com ${first.scorer}${first.assist ? ` completando a jogada de ${first.assist}` : ""}.`,
+        `${Art(firstTeam)} ${firstTeam.name} saiu na frente aos ${first.minute} minutos, gol de ${first.scorer}${first.assist ? ` após passe de ${first.assist}` : ""}.`,
+        `A rede balançou pela primeira vez aos ${first.minute}': ${first.scorer}${first.assist ? `, bem servido por ${first.assist}` : ""}, fez a festa ${doClub(firstTeam)}.`,
       ]));
     }
-    const rest = events.slice(1);
-    if (rest.length > 0 && rest.length <= 3) {
+    const rest = isOpener ? storyEvents.slice(1) : storyEvents;
+    if (rest.length === 1) {
+      const e = rest[0];
+      const eTeam = teamById[e.teamId];
+      parts.push(pick([
+        `O outro gol da partida foi de ${e.scorer} (${eTeam.short}), aos ${e.minute} minutos.`,
+        `Depois, ${e.scorer} deixou o dele aos ${e.minute}' ${peloClub(eTeam)} e fechou a conta do jogo.`,
+        eTeam.id !== firstTeam?.id
+          ? `A resposta veio aos ${e.minute} minutos, com ${e.scorer} marcando ${peloClub(eTeam)}.`
+          : `E ${art(eTeam)} ${eTeam.name} ampliou aos ${e.minute} minutos, com ${e.scorer} deixando o dele.`,
+      ]));
+    } else if (rest.length >= 2 && rest.length <= 3) {
       const mentions = rest.map((e) => `${e.scorer} (${teamById[e.teamId].short}, ${e.minute}')`).join(", ");
       parts.push(pick([
         `Depois vieram os gols de ${mentions}, num roteiro que manteve o jogo aberto até o fim.`,
         `O placar ainda se mexeu com ${mentions}.`,
+        `Na sequência, balançaram as redes ${mentions} — e o jogo ganhou contornos de decisão.`,
       ]));
     } else if (rest.length > 3) {
       parts.push(pick([
-        `Daí em diante foi um festival: ${total} gols no total, com as redes balançando dos dois lados e nenhuma defesa tendo sossego.`,
+        `Daí em diante foi um festival: ${plural(total, "gol", "gols")} no total, com as redes balançando dos dois lados e nenhuma defesa tendo sossego.`,
         `O que se viu depois foi um troca-troca de gols — ${total} no total — daqueles jogos que ninguém quer que acabem.`,
+        `Virou uma partida de área a área: ${plural(total, "gol", "gols")} somados e a sensação de que a qualquer minuto sairia mais um.`,
       ]));
     }
     if (hatTrick) {
       parts.push(pick([
-        `E teve dono da noite: ${hatTrick[0]} marcou ${hatTrick[1]} vezes e levou a bola do jogo para casa.`,
-        `Noite mágica de ${hatTrick[0]}, autor de ${hatTrick[1]} gols — atuação para entrar na história da temporada.`,
+        `E teve dono da noite: ${hatTrick[0]} marcou ${plural(hatTrick[1], "vez", "vezes")} e levou a bola do jogo para casa.`,
+        `Noite mágica de ${hatTrick[0]}, autor de ${plural(hatTrick[1], "gol", "gols")} — atuação para entrar na história da temporada.`,
+        `Se alguém pergunta quem decidiu, a resposta é uma só: ${hatTrick[0]}, com ${plural(hatTrick[1], "gol", "gols")} marcados.`,
       ]));
     } else if (brace && total >= 3) {
-      parts.push(`${brace[0]} foi o nome do jogo no ataque, com dois gols marcados.`);
+      parts.push(pick([
+        `${brace[0]} foi o nome do jogo no ataque, com dois gols marcados.`,
+        `Destaque para ${brace[0]}, que balançou as redes duas vezes.`,
+        `Quem chamou a responsabilidade foi ${brace[0]}: dois gols e atuação de protagonista.`,
+      ]));
+    } else if (ledByTwo && comeback) {
+      parts.push(pick([
+        `E olha que a desvantagem chegou a dois gols — a reação teve gosto de epopeia.`,
+        `Estar dois gols atrás e ainda assim vencer não é para qualquer um.`,
+      ]));
     }
     if (parts.length) paragraphs.push(parts.join(" "));
   }
 
-  // Leitura do jogo pelos números.
+  // Leitura do jogo pelos números, sem repetir o que a crônica já contou.
+  const notes = [];
   if (stats?.home && stats?.away) {
     const hs = stats.home, as = stats.away;
-    const notes = [];
     const possLeader = hs.possession >= as.possession ? home : away;
     const possValue = Math.max(hs.possession, as.possession);
     const xgLeader = hs.xg >= as.xg ? home : away;
+    const xgHigh = Math.max(hs.xg, as.xg), xgLow = Math.min(hs.xg, as.xg);
     if (possValue >= 62) {
-      notes.push(`O ${possLeader.name} teve a bola nos pés (${possValue}% de posse) e tentou mandar no ritmo da partida`);
+      notes.push(pick([
+        `${Art(possLeader)} ${possLeader.name} teve a bola nos pés (${possValue}% de posse) e tentou mandar no ritmo da partida`,
+        `a posse foi quase um monólogo ${doClub(possLeader)}: ${possValue}% do tempo com a bola`,
+        `com ${possValue}% de posse, ${art(possLeader)} ${possLeader.name} rondou a área adversária o jogo inteiro`,
+      ]));
     }
-    if (winner && xgLeader.id !== winner.id && Math.abs(hs.xg - as.xg) >= 0.8) {
-      notes.push(`o ${loser.name} até criou mais (xG de ${fmt(Math.max(hs.xg, as.xg))} contra ${fmt(Math.min(hs.xg, as.xg))}), mas futebol se decide na rede, não na estatística`);
-    } else if (Math.abs(hs.xg - as.xg) >= 1.2) {
-      notes.push(`nos gols esperados, o ${xgLeader.name} foi bem superior (${fmt(Math.max(hs.xg, as.xg))} a ${fmt(Math.min(hs.xg, as.xg))} de xG)`);
+    if (winner && xgLeader.id !== winner.id && xgHigh - xgLow >= 0.8) {
+      notes.push(pick([
+        `${art(loser)} ${loser.name} até criou mais (xG de ${fmt(xgHigh)} contra ${fmt(xgLow)}), mas futebol se decide na rede, não na estatística`,
+        `nos números, quem merecia mais era ${art(loser)} ${loser.name} (xG ${fmt(xgHigh)} a ${fmt(xgLow)}) — faltou capricho na hora de concluir`,
+      ]));
+    } else if (xgHigh - xgLow >= 1.2) {
+      notes.push(pick([
+        `nos gols esperados, ${art(xgLeader)} ${xgLeader.name} foi bem superior (${fmt(xgHigh)} a ${fmt(xgLow)} de xG)`,
+        `o xG escancara o domínio ${doClub(xgLeader)}: ${fmt(xgHigh)} contra apenas ${fmt(xgLow)} do adversário`,
+      ]));
     }
     const shotsLeader = hs.shots >= as.shots ? home : away;
-    if (Math.max(hs.shots, as.shots) >= 18) {
-      notes.push(`o ${shotsLeader.name} finalizou ${Math.max(hs.shots, as.shots)} vezes, bombardeando a meta adversária`);
+    const shotsHigh = Math.max(hs.shots, as.shots);
+    if (shotsHigh >= 18) {
+      notes.push(pick([
+        `${art(shotsLeader)} ${shotsLeader.name} finalizou ${plural(shotsHigh, "vez", "vezes")}, bombardeando a meta adversária`,
+        `foram ${plural(shotsHigh, "finalização", "finalizações")} ${doClub(shotsLeader)} — volume de quem não aceitou outro resultado`,
+      ]));
     }
     const savesLeader = hs.saves >= as.saves ? home : away;
-    if (Math.max(hs.saves, as.saves) >= 6) {
-      notes.push(`o goleiro do ${savesLeader.name} foi exigido ao extremo, com ${Math.max(hs.saves, as.saves)} defesas`);
+    const savesHigh = Math.max(hs.saves, as.saves);
+    if (savesHigh >= 6) {
+      notes.push(pick([
+        `o goleiro ${doClub(savesLeader)} foi exigido ao extremo, com ${plural(savesHigh, "defesa", "defesas")}`,
+        `se não fosse o goleiro ${doClub(savesLeader)}, com ${plural(savesHigh, "intervenção", "intervenções")} decisivas, o placar seria bem outro`,
+      ]));
     }
-    if (reds.length > 0) {
-      const r = reds[0];
-      notes.push(`o jogo ainda teve expulsão: ${r.player}, do ${teamById[r.teamId].name}, viu o cartão vermelho aos ${r.minute}' e deixou o time com um a menos`);
+    if (draw && total === 0 && Math.max(hs.shots, as.shots) <= 8) {
+      notes.push(pick([
+        `as chances claras foram raras: ninguém quis se expor além da conta`,
+        `foi um jogo de xadrez, com os dois treinadores mais preocupados em não perder do que em ganhar`,
+      ]));
     }
-    if (notes.length) {
-      const chosen = notes.slice(0, 2);
-      const sentence = chosen.join("; ");
-      paragraphs.push(sentence.charAt(0).toUpperCase() + sentence.slice(1) + ".");
-    }
-  } else if (reds.length > 0) {
+  }
+  if (reds.length > 0) {
     const r = reds[0];
-    paragraphs.push(`O jogo ainda teve expulsão: ${r.player}, do ${teamById[r.teamId].name}, foi para o chuveiro mais cedo aos ${r.minute} minutos.`);
+    const rTeam = teamById[r.teamId];
+    notes.push(pick([
+      `o jogo ainda teve expulsão: ${r.player}, ${doClub(rTeam)}, viu o cartão vermelho aos ${r.minute}' e deixou o time com um a menos`,
+      `${r.player} (${rTeam.short}) foi para o chuveiro mais cedo, expulso aos ${r.minute} minutos`,
+      `para apimentar, ${r.player} acabou expulso aos ${r.minute}' e ${art(rTeam)} ${rTeam.name} precisou se virar com dez em campo`,
+    ]));
+    if (reds.length > 1) {
+      notes.push(`e não foi a única: foram ${plural(reds.length, "expulsão", "expulsões")} no total`);
+    }
+  }
+  if (notes.length) {
+    // No máximo duas observações, para a leitura não virar relatório frio.
+    const chosen = notes.slice(0, 2);
+    const connectors = ["; ", ". Além disso, ", ". E mais: "];
+    let sentence = chosen[0];
+    if (chosen[1]) sentence += pick(connectors) + chosen[1];
+    paragraphs.push(sentence.charAt(0).toUpperCase() + sentence.slice(1) + ".");
   }
 
   // Craque e contexto na tabela/temporada.
   const closing = [];
-  if (match.bestPlayer?.name) {
+  const best = match.bestPlayer;
+  if (best?.name && !(hatTrick && hatTrick[0] === best.name)) {
+    const bestTeam = teamById[best.teamId];
     closing.push(pick([
-      `O craque da partida foi ${match.bestPlayer.name}, do ${teamById[match.bestPlayer.teamId].name}, com nota ${fmt(match.bestPlayer.rating)}.`,
-      `Destaque absoluto para ${match.bestPlayer.name} (${teamById[match.bestPlayer.teamId].name}), eleito o melhor em campo com nota ${fmt(match.bestPlayer.rating)}.`,
+      `O craque da partida foi ${best.name}, ${doClub(bestTeam)}, com nota ${fmt(best.rating)}.`,
+      `Destaque absoluto para ${best.name} (${bestTeam.name}), eleito o melhor em campo com nota ${fmt(best.rating)}.`,
+      `Quem saiu de campo aplaudido foi ${best.name}, ${doClub(bestTeam)}: nota ${fmt(best.rating)} e atuação de gala.`,
     ]));
   }
   if (round === 1) {
-    closing.push("Era só a estreia — e o campeonato já mostrou que ninguém vai ter vida fácil.");
+    closing.push(pick([
+      "Era só a estreia — e o campeonato já mostrou que ninguém vai ter vida fácil.",
+      "Primeira rodada, primeiras impressões: o Brasileirão promete.",
+    ]));
   } else if (round === 19) {
-    closing.push("Com o fim do primeiro turno, a tabela começa a separar quem briga no topo de quem luta embaixo.");
+    closing.push(pick([
+      "Com o fim do primeiro turno, a tabela começa a separar quem briga no topo de quem luta embaixo.",
+      "Fecha-se o turno: metade do caminho andado e a tabela já conta suas verdades.",
+    ]));
+  } else if (round === 20) {
+    closing.push("Começou o returno — agora cada ponto vale em dobro na cabeça de quem está na tabela.");
   } else if (round === 38) {
-    closing.push("Na rodada final, cada lance valia uma temporada inteira — e foi assim que a história se escreveu.");
+    closing.push(pick([
+      "Na rodada final, cada lance valia uma temporada inteira — e foi assim que a história se escreveu.",
+      "Apito final da temporada: o que fica é a história que esse jogo ajudou a contar.",
+    ]));
   } else if (round >= 34) {
-    closing.push("Na reta final do campeonato, cada ponto pesa como uma final.");
+    closing.push(pick([
+      "Na reta final do campeonato, cada ponto pesa como uma final.",
+      "Faltando tão pouco para o fim, ninguém pode se dar ao luxo de tropeçar.",
+    ]));
   }
-  if (clubId && position) {
+  if (clubId && position && teamById[clubId]) {
     const mine = teamById[clubId];
     const zone = position === 1 ? "na liderança do campeonato"
       : position <= 5 ? "na zona de classificação para a Libertadores"
@@ -259,7 +407,12 @@ export function matchNarrative(match, context = {}) {
       : position <= 13 ? "na zona da Sul-Americana"
       : position >= 17 ? "na zona de rebaixamento, precisando reagir"
       : "no meio da tabela";
-    closing.push(`Com o resultado, o ${mine.name} ocupa o ${position}º lugar${points != null ? `, com ${points} pontos` : ""}, ${zone}.`);
+    const pts = points != null ? `, com ${plural(points, "ponto", "pontos")}` : "";
+    closing.push(pick([
+      `Com o resultado, ${art(mine)} ${mine.name} ocupa o ${position}º lugar${pts}, ${zone}.`,
+      `Na tabela, ${art(mine)} ${mine.name} aparece em ${position}º${pts} — ${zone}.`,
+      `O resultado deixa ${art(mine)} ${mine.name} na ${position}ª posição${pts}, ${zone}.`,
+    ]));
   }
   if (closing.length) paragraphs.push(closing.join(" "));
 
