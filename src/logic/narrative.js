@@ -89,6 +89,17 @@ export function matchNarrative(match, context = {}) {
   const goleada = winner && (margin >= 3 || winnerGoals >= 4);
   const awayWin = winner && winner.id === away.id;
 
+  // Perspectiva do clube do jogador: a crônica é lida por quem comanda esse
+  // clube, então derrota dele pede tom sóbrio — reconhecer o mérito do
+  // adversário sem festa nem superlativo desproporcional. Vale para qualquer
+  // clube escolhido; sem clubId, a crônica segue neutra como antes.
+  const mine = clubId && (match.home === clubId || match.away === clubId) ? teamById[clubId] : null;
+  const opponent = mine ? (mine.id === home.id ? away : home) : null;
+  const mineGoals = mine ? (mine.id === home.id ? hg : ag) : null;
+  const opponentGoals = mine ? (mine.id === home.id ? ag : hg) : null;
+  const mineLost = !!mine && mineGoals < opponentGoals;
+  const mineLostHeavy = mineLost && margin >= 2;
+
   // Linha do tempo do placar: quem saiu na frente, virada, empate tardio.
   let h = 0, a = 0, firstScorer = null, comeback = false, lateEqualizer = null, lateWinner = null;
   let ledByTwo = false, equalizers = 0;
@@ -115,9 +126,32 @@ export function matchNarrative(match, context = {}) {
   // Eventos já citados na abertura, para o roteiro não repetir a mesma jogada.
   const mentioned = new Set();
 
-  // Abertura: o tom da crônica conforme o roteiro do jogo.
+  // Abertura: o tom da crônica conforme o roteiro do jogo. Em derrota do
+  // clube do jogador, abertura sóbria: mérito do adversário reconhecido,
+  // sem festa do outro lado na cara de quem perdeu.
   let opening;
-  if (classic && total >= 4) {
+  if (mineLost) {
+    opening = pick(mineLostHeavy ? [
+      `Noite dura para ${art(mine)} ${mine.name}: ${scoreText}. ${Art(opponent)} ${opponent.name} construiu a vantagem e administrou o resultado, e fica a lição de uma derrota pesada.`,
+      `Derrota que machuca: ${scoreText}. ${Art(mine)} ${mine.name} não encontrou resposta para o jogo ${doClub(opponent)} e sai de campo devendo uma reação.`,
+      `O placar de ${scoreText} resume uma noite infeliz ${doClub(mine)}. Mérito ${doClub(opponent)}, que foi superior nos momentos decisivos — fica o reconhecimento e a cobrança por resposta na próxima rodada.`,
+      classic
+        ? `Perder ${classic} já dói; perder por ${winnerGoals} a ${loserGoals} dói em dobro. ${scoreText}, e ${art(mine)} ${mine.name} terá de engolir a derrota e reagir rápido.`
+        : `Não foi a noite ${doClub(mine)}: ${scoreText}. ${Art(opponent)} ${opponent.name} aproveitou melhor as chances e ${art(mine)} ${mine.name} não conseguiu reagir.`,
+    ] : [
+      `Derrota amarga para ${art(mine)} ${mine.name}: ${scoreText}, num jogo decidido no detalhe — e o detalhe, dessa vez, foi ${doClub(opponent)}.`,
+      `Ficou no quase: ${scoreText}. ${Art(mine)} ${mine.name} lutou até o fim, mas ${art(opponent)} ${opponent.name} aproveitou a chance decisiva e levou os três pontos.`,
+      lateWinner
+        ? `Derrota no apagar das luzes: gol de ${lateWinner.scorer} aos ${lateWinner.minute} minutos fechou o ${scoreText} e deixou ${art(mine)} ${mine.name} sem tempo para reagir.`
+        : comeback
+          ? `Derrota de virada, daquelas que demoram a sair da cabeça: ${scoreText}. ${Art(mine)} ${mine.name} saiu na frente, mas não sustentou a vantagem.`
+          : `Resultado que dói pelo equilíbrio do jogo: ${scoreText}. ${Art(opponent)} ${opponent.name} foi mais eficiente, e ${art(mine)} ${mine.name} sai de mãos vazias.`,
+      classic
+        ? `${classic} se decide no detalhe, e o detalhe sorriu para ${art(opponent)} ${opponent.name}: ${scoreText}. Para ${art(mine)} ${mine.name}, fica a frustração e a obrigação de responder na próxima rodada.`
+        : `Não faltou entrega, faltou um gol a mais: ${scoreText} e uma derrota que ${art(mine)} ${mine.name} vai precisar digerir rápido.`,
+    ]);
+    if (lateWinner && opening.includes(lateWinner.scorer)) mentioned.add(lateWinner);
+  } else if (classic && total >= 4) {
     opening = pick([
       `Que ${classic}, senhoras e senhores! ${scoreText}, num jogo que teve de tudo e deixou a torcida sem fôlego até o apito final.`,
       `Clássico é clássico — e esse ${classic} entregou tudo: ${scoreText}, com emoção do primeiro ao último minuto.`,
@@ -231,7 +265,10 @@ export function matchNarrative(match, context = {}) {
     const first = storyEvents[0];
     const isOpener = first === firstScorer;
     if (isOpener && earlyGoal) {
-      parts.push(pick([
+      parts.push(pick(mineLost && firstTeam.id === opponent.id ? [
+        `O jogo começou mal para ${art(mine)} ${mine.name}: ${first.scorer} abriu o placar aos ${first.minute} minutos${first.assist ? `, após assistência de ${first.assist}` : ""} e obrigou o time a correr atrás desde cedo.`,
+        `Gol sofrido logo aos ${first.minute}', de ${first.scorer}${first.assist ? ` servido por ${first.assist}` : ""} — o pior começo possível para ${art(mine)} ${mine.name}.`,
+      ] : [
         `O jogo mal tinha começado e ${first.scorer} já balançava as redes aos ${first.minute} minutos${first.assist ? `, após assistência de ${first.assist}` : ""}, incendiando a partida ${peloClub(firstTeam)}.`,
         `Gol relâmpago: ${first.scorer} abriu o placar aos ${first.minute}'${first.assist ? ` servido por ${first.assist}` : ""} e obrigou todo mundo a recalcular os planos.`,
         `Nem deu tempo de sentar: aos ${first.minute} minutos, ${first.scorer} colocou ${art(firstTeam)} ${firstTeam.name} na frente${first.assist ? `, com passe de ${first.assist}` : ""}.`,
@@ -246,7 +283,9 @@ export function matchNarrative(match, context = {}) {
         `Quem abriu o placar foi ${first.scorer}, aos ${first.minute} minutos${first.assist ? `, com assistência de ${first.assist}` : ""}.`,
         `O primeiro grito de gol veio aos ${first.minute}', com ${first.scorer}${first.assist ? ` completando a jogada de ${first.assist}` : ""}.`,
         `${Art(firstTeam)} ${firstTeam.name} saiu na frente aos ${first.minute} minutos, gol de ${first.scorer}${first.assist ? ` após passe de ${first.assist}` : ""}.`,
-        `A rede balançou pela primeira vez aos ${first.minute}': ${first.scorer}${first.assist ? `, bem servido por ${first.assist}` : ""}, fez a festa ${doClub(firstTeam)}.`,
+        mineLost && firstTeam.id === opponent.id
+          ? `A rede balançou pela primeira vez aos ${first.minute}': ${first.scorer}${first.assist ? `, bem servido por ${first.assist}` : ""}, colocou ${art(opponent)} ${opponent.name} em vantagem.`
+          : `A rede balançou pela primeira vez aos ${first.minute}': ${first.scorer}${first.assist ? `, bem servido por ${first.assist}` : ""}, fez a festa ${doClub(firstTeam)}.`,
       ]));
     }
     const rest = isOpener ? storyEvents.slice(1) : storyEvents;
@@ -268,26 +307,41 @@ export function matchNarrative(match, context = {}) {
         `Na sequência, balançaram as redes ${mentions} — e o jogo ganhou contornos de decisão.`,
       ]));
     } else if (rest.length > 3) {
-      parts.push(pick([
+      parts.push(pick(mineLost ? [
+        `Daí em diante o placar seguiu se mexendo — ${plural(total, "gol", "gols")} no total — e o jogo foi escapando das mãos ${doClub(mine)}.`,
+        `Foram ${plural(total, "gol", "gols")} somados num jogo aberto, em que ${art(opponent)} ${opponent.name} soube aproveitar melhor os espaços.`,
+      ] : [
         `Daí em diante foi um festival: ${plural(total, "gol", "gols")} no total, com as redes balançando dos dois lados e nenhuma defesa tendo sossego.`,
         `O que se viu depois foi um troca-troca de gols — ${total} no total — daqueles jogos que ninguém quer que acabem.`,
         `Virou uma partida de área a área: ${plural(total, "gol", "gols")} somados e a sensação de que a qualquer minuto sairia mais um.`,
       ]));
     }
+    // Hat-trick/dois gols do adversário em derrota do clube do jogador:
+    // reconhecimento factual e sóbrio, sem "noite mágica" nem festa.
+    const scorerTeamId = (name) => events.find((e) => e.scorer === name)?.teamId;
     if (hatTrick) {
-      parts.push(pick([
+      parts.push(pick(mineLost && scorerTeamId(hatTrick[0]) === opponent.id ? [
+        `${hatTrick[0]} marcou ${plural(hatTrick[1], "gol", "gols")} ${peloClub(opponent)} e foi o jogador mais decisivo da partida — mérito dele, e lição para a defesa ${doClub(mine)}.`,
+        `Os ${plural(hatTrick[1], "gol", "gols")} de ${hatTrick[0]} explicam boa parte do resultado: ${art(mine)} ${mine.name} não conseguiu contê-lo.`,
+      ] : [
         `E teve dono da noite: ${hatTrick[0]} marcou ${plural(hatTrick[1], "vez", "vezes")} e levou a bola do jogo para casa.`,
         `Noite mágica de ${hatTrick[0]}, autor de ${plural(hatTrick[1], "gol", "gols")} — atuação para entrar na história da temporada.`,
         `Se alguém pergunta quem decidiu, a resposta é uma só: ${hatTrick[0]}, com ${plural(hatTrick[1], "gol", "gols")} marcados.`,
       ]));
     } else if (brace && total >= 3) {
-      parts.push(pick([
+      parts.push(pick(mineLost && scorerTeamId(brace[0]) === opponent.id ? [
+        `${brace[0]} marcou duas vezes ${peloClub(opponent)} e teve participação direta na derrota ${doClub(mine)}.`,
+        `Os dois gols de ${brace[0]} pesaram no resultado e expuseram as dificuldades defensivas ${doClub(mine)}.`,
+      ] : [
         `${brace[0]} foi o nome do jogo no ataque, com dois gols marcados.`,
         `Destaque para ${brace[0]}, que balançou as redes duas vezes.`,
         `Quem chamou a responsabilidade foi ${brace[0]}: dois gols e atuação de protagonista.`,
       ]));
     } else if (ledByTwo && comeback) {
-      parts.push(pick([
+      parts.push(pick(mineLost ? [
+        `E olha que a vantagem chegou a dois gols — deixar escapar um jogo assim é o que mais dói.`,
+        `Estar dois gols na frente e ainda assim perder é daquelas lições que o vestiário não esquece.`,
+      ] : [
         `E olha que a desvantagem chegou a dois gols — a reação teve gosto de epopeia.`,
         `Estar dois gols atrás e ainda assim vencer não é para qualquer um.`,
       ]));
@@ -322,7 +376,11 @@ export function matchNarrative(match, context = {}) {
       notes.push(pick([
         `as melhores chances do jogo foram ${doClub(xgLeader)}, que produziu bem mais que o adversário`,
         `${art(xgLeader)} ${xgLeader.name} criou muito mais perigo que o adversário do início ao fim`,
-        `em chances claras, ${art(xgLeader)} ${xgLeader.name} foi bem superior — o placar até ficou barato`,
+        // "Placar barato" só quando não é esfregar a superioridade do
+        // adversário na cara de quem perdeu.
+        mineLost && xgLeader.id === opponent.id
+          ? `em chances claras, ${art(xgLeader)} ${xgLeader.name} foi superior, o que ajuda a explicar o resultado`
+          : `em chances claras, ${art(xgLeader)} ${xgLeader.name} foi bem superior — o placar até ficou barato`,
       ]));
     }
     const shotsLeader = hs.shots >= as.shots ? home : away;
@@ -494,11 +552,73 @@ export function matchNarrative(match, context = {}) {
   const best = match.bestPlayer;
   if (best?.name && !(hatTrick && hatTrick[0] === best.name)) {
     const bestTeam = teamById[best.teamId];
-    closing.push(pick([
-      `O craque da partida foi ${best.name}, ${doClub(bestTeam)}, com nota ${fmt(best.rating)}.`,
-      `Destaque absoluto para ${best.name} (${bestTeam.name}), eleito o melhor em campo com nota ${fmt(best.rating)}.`,
-      `Quem saiu de campo aplaudido foi ${best.name}, ${doClub(bestTeam)}: nota ${fmt(best.rating)} e atuação de gala.`,
-    ]));
+    const rating = Number(best.rating);
+    if (!Number.isFinite(rating)) {
+      closing.push(`O melhor em campo foi ${best.name}, ${doClub(bestTeam)}.`);
+    } else {
+      // Elogio proporcional à nota: "atuação de gala", "saiu aplaudido",
+      // "show" e "destaque absoluto" só para nota realmente alta (8,5+) ou
+      // participação decisiva excepcional. Nota na casa de 7 recebe elogio
+      // moderado e honesto. E se o craque é do adversário que venceu o clube
+      // do jogador, o reconhecimento é sóbrio em qualquer nota: mérito sem
+      // festa.
+      const bestGoals = events.filter((e) => e.scorer === best.name && e.teamId === best.teamId).length;
+      const bestAssists = events.filter((e) => e.assist === best.name && e.teamId === best.teamId).length;
+      const participation = bestGoals + bestAssists;
+      const decisiveExceptional = participation >= 3 || (bestGoals >= 2 && bestAssists >= 1);
+      const exceptional = rating >= 8.5 || (rating >= 8.2 && decisiveExceptional);
+      const bestIsOpponent = !!mine && best.teamId === opponent.id;
+      const pos = bestTeam.players?.find((p) => p.name === best.name)?.pos;
+      const rolePhrase = pos === "GOL" ? "seguro debaixo das traves"
+        : pos === "DEF" ? "firme na marcação"
+        : pos === "MEI" ? (rating >= 7.5 ? "comandando o meio-campo" : "dando ritmo ao meio-campo")
+        : pos === "ATA" ? "incomodando a defesa o jogo todo"
+        : "participando bem do jogo";
+      const nota = `nota ${fmt(rating)}`;
+      if (bestIsOpponent && mineLost) {
+        // Craque adversário em derrota do clube do jogador: sóbrio sempre.
+        closing.push(pick(exceptional ? [
+          `Pelo lado adversário, ${best.name}, ${doClub(bestTeam)}, foi o jogador mais influente da partida, com ${nota}${participation > 0 ? " e participação direta no resultado" : ""}. Mérito reconhecido — e lição para ${art(mine)} ${mine.name} tirar da derrota.`,
+          `O nome do jogo foi ${best.name} (${bestTeam.name}), com ${nota}: foi quem mais desequilibrou, e ${art(mine)} ${mine.name} não encontrou forma de contê-lo.`,
+        ] : rating >= 8 ? [
+          `${best.name}, ${doClub(bestTeam)}, foi o destaque da partida, com ${nota}, ${rolePhrase} e ajudando a decidir a favor do adversário.`,
+          `O melhor em campo foi ${best.name} (${bestTeam.name}), com ${nota} — atuação consistente, daquelas que ajudam a explicar o resultado.`,
+        ] : rating >= 7.5 ? [
+          `O melhor em campo foi ${best.name}, ${doClub(bestTeam)}, com ${nota}: boa atuação, ${rolePhrase}, num jogo em que o adversário aproveitou melhor as chances.`,
+          `${best.name} (${bestTeam.name}) foi o nome do jogo pelo lado adversário, com ${nota} e participação importante no resultado.`,
+          `A eleição de melhor em campo ficou com ${best.name}, ${doClub(bestTeam)} (${nota}), reflexo de um adversário mais eficiente nos momentos decisivos.`,
+        ] : [
+          `Num jogo sem atuação individual brilhante, ${best.name}, ${doClub(bestTeam)}, acabou eleito o melhor em campo, com ${nota}.`,
+          `A eleição de melhor em campo ficou com ${best.name} (${bestTeam.name}), com ${nota} — partida mais coletiva que individual, em que o adversário foi mais eficiente.`,
+          `${best.name}, ${doClub(bestTeam)}, foi eleito o melhor em campo com ${nota}, sem que ninguém tenha realmente sobrado em campo.`,
+        ]));
+      } else if (exceptional) {
+        closing.push(pick([
+          `Quem saiu de campo aplaudido foi ${best.name}, ${doClub(bestTeam)}: ${nota} e atuação de gala.`,
+          `Destaque absoluto para ${best.name} (${bestTeam.name}), eleito o melhor em campo com ${nota} — show de bola.`,
+          `O craque da partida foi ${best.name}, ${doClub(bestTeam)}, com ${nota}: atuação daquelas que decidem jogo sozinhas.`,
+        ]));
+      } else if (rating >= 8) {
+        closing.push(pick([
+          `O craque da partida foi ${best.name}, ${doClub(bestTeam)}, com ${nota} e atuação de alto nível, ${rolePhrase}.`,
+          `${best.name} (${bestTeam.name}) foi o melhor em campo, com ${nota}${participation > 0 ? " e participação direta nos lances decisivos" : ""}.`,
+          `Destaque para ${best.name}, ${doClub(bestTeam)}: ${nota} e o jogo passando pelos pés dele nos momentos importantes.`,
+        ]));
+      } else if (rating >= 7.5) {
+        closing.push(pick([
+          `O nome do jogo foi ${best.name}, ${doClub(bestTeam)}, com ${nota}: boa atuação, ${rolePhrase}.`,
+          `${best.name} (${bestTeam.name}) foi eleito o melhor em campo, com ${nota}, participando bem do início ao fim.`,
+          `Destaque para ${best.name}, ${doClub(bestTeam)}, com ${nota} — atuação consistente, sem exagero.`,
+        ]));
+      } else {
+        // Nota na casa de 7,0–7,4 (ou abaixo): elogio honesto, sem inflar.
+        closing.push(pick([
+          `Num jogo sem atuação individual dominante, ${best.name}, ${doClub(bestTeam)}, foi eleito o melhor em campo, com ${nota}.`,
+          `${best.name} (${bestTeam.name}) ficou com a eleição de melhor em campo, com ${nota} — destaque discreto numa partida equilibrada.`,
+          `O melhor em campo foi ${best.name}, ${doClub(bestTeam)}, com ${nota}, ${rolePhrase} sem sobrar em campo.`,
+        ]));
+      }
+    }
   }
   if (round === 1) {
     closing.push(pick([
