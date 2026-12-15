@@ -1,55 +1,175 @@
-function randomGoals(strength, opponentStrength) {
-  const expected = 1.25 + (strength - opponentStrength) / 25;
-  const chance = Math.max(0.25, Math.min(3.2, expected));
+import { teams as CLUBS, teamById } from "../data/teams.js";
 
-  let goals = 0;
-  let roll = Math.random() * 4;
-  while (roll < chance && goals < 6) {
-    goals += 1;
-    roll = Math.random() * 4;
+export const TACTICS = [
+  { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás.", attack: 0.32, defense: -0.16, fitness: -7, morale: 2, cost: 0.4 },
+  { id: "equilibrio", name: "Equilíbrio", desc: "Postura segura, sem exageros: o time joga o seu futebol.", attack: 0, defense: 0, fitness: -4, morale: 0, cost: 0 },
+  { id: "retranca", name: "Retranca", desc: "Fecha a casinha: sofre menos, mas cria pouco e a torcida cobra.", attack: -0.28, defense: 0.3, fitness: -3, morale: -1, cost: 0 },
+  { id: "base", name: "Base e ousadia", desc: "Garotos da base: imprevisível, economiza patrimônio e pode surpreender.", attack: 0.08, defense: -0.05, fitness: -5, morale: 3, cost: -0.6 },
+];
+
+export const DECISIONS = {
+  10: { title: "Janela de transferências", text: "A diretoria pergunta como usar o patrimônio na janela.", options: [
+    { label: "Contratar um reforço de peso", desc: "−R$ 18 mi de patrimônio, força do elenco +3, moral +6.", apply: (s) => ({ ...s, patrimonio: s.patrimonio - 18, bonus: s.bonus + 3, morale: clamp(s.morale + 6) }) },
+    { label: "Segurar o patrimônio", desc: "+R$ 6 mi de economia, moral −3.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 6, morale: clamp(s.morale - 3) }) },
+    { label: "Apostar na base", desc: "Moral +8, fôlego +8, força +1.", apply: (s) => ({ ...s, morale: clamp(s.morale + 8), fitness: clamp(s.fitness + 8), bonus: s.bonus + 1 }) },
+  ]},
+  20: { title: "Virada do returno", text: "Começa o returno. Qual é o plano para a segunda metade?", options: [
+    { label: "Semana de treino intensivo", desc: "Fôlego −10, força +2, moral +4.", apply: (s) => ({ ...s, fitness: clamp(s.fitness - 10), bonus: s.bonus + 2, morale: clamp(s.morale + 4) }) },
+    { label: "Descanso e recuperação", desc: "Fôlego +14, moral +2.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 14), morale: clamp(s.morale + 2) }) },
+    { label: "Bicho dobrado", desc: "−R$ 5 mi de patrimônio, moral +10.", apply: (s) => ({ ...s, patrimonio: s.patrimonio - 5, morale: clamp(s.morale + 10) }) },
+  ]},
+  29: { title: "Reta final", text: "Dez rodadas para o fim. Como encarar a reta final?", options: [
+    { label: "Tudo ou nada", desc: "Força +3, fôlego −12, moral +6.", apply: (s) => ({ ...s, bonus: s.bonus + 3, fitness: clamp(s.fitness - 12), morale: clamp(s.morale + 6) }) },
+    { label: "Gestão de elenco", desc: "Fôlego +12, moral +3.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 12), morale: clamp(s.morale + 3) }) },
+    { label: "Vender um titular", desc: "+R$ 22 mi de patrimônio, força −2, moral −6.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 22, bonus: s.bonus - 2, morale: clamp(s.morale - 6) }) },
+  ]},
+};
+
+export const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math.round(v)));
+const rand = (min, max) => min + Math.random() * (max - min);
+const ri = (min, max) => Math.floor(rand(min, max + 1));
+
+export function emptyTable() {
+  return CLUBS.map((c) => ({ id: c.id, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 }));
+}
+
+export function sortTable(table) {
+  return [...table].sort((a, b) =>
+    b.points - a.points || b.wins - a.wins ||
+    (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf ||
+    teamById[a.id].name.localeCompare(teamById[b.id].name));
+}
+
+// Tabela de 38 rodadas (ida e volta) pelo método do círculo.
+export function buildFixtures() {
+  const ids = CLUBS.map((c) => c.id);
+  const rounds = [];
+  let ring = [...ids];
+  for (let r = 0; r < 19; r++) {
+    const matches = [];
+    for (let i = 0; i < 10; i++) {
+      const a = ring[i], b = ring[19 - i];
+      matches.push(r % 2 === 0 ? { home: a, away: b } : { home: b, away: a });
+    }
+    rounds.push(matches);
+    ring = [ring[0], ring[19], ...ring.slice(1, 19)];
   }
+  const second = rounds.map((ms) => ms.map((m) => ({ home: m.away, away: m.home })));
+  return [...rounds, ...second];
+}
+
+function poisson(lambda) {
+  let goals = 0, p = Math.exp(-lambda), acc = p, u = Math.random();
+  while (u > acc && goals < 7) { goals++; p *= lambda / goals; acc += p; }
   return goals;
 }
 
-export function simulateRound(teams) {
-  const shuffled = [...teams].sort(() => Math.random() - 0.5);
-  const updated = new Map(teams.map((team) => [team.id, { ...team }]));
-  const results = [];
-
-  for (let i = 0; i < shuffled.length; i += 2) {
-    const home = updated.get(shuffled[i].id);
-    const away = updated.get(shuffled[i + 1].id);
-
-    const homeGoals = randomGoals(home.strength + 4, away.strength);
-    const awayGoals = randomGoals(away.strength, home.strength);
-
-    home.gf += homeGoals;
-    home.ga += awayGoals;
-    away.gf += awayGoals;
-    away.ga += homeGoals;
-
-    if (homeGoals > awayGoals) {
-      home.points += 3;
-      home.wins += 1;
-      away.losses += 1;
-    } else if (homeGoals < awayGoals) {
-      away.points += 3;
-      away.wins += 1;
-      home.losses += 1;
-    } else {
-      home.points += 1;
-      away.points += 1;
-      home.draws += 1;
-      away.draws += 1;
-    }
-
-    results.push({
-      home: home.name,
-      away: away.name,
-      homeGoals,
-      awayGoals,
-    });
-  }
-
-  return { teams: [...updated.values()], results };
+function pickWeighted(players, exclude) {
+  const pool = players.filter((p) => p.name !== exclude);
+  const total = pool.reduce((s, p) => s + p.weight, 0);
+  let roll = Math.random() * total;
+  for (const p of pool) { roll -= p.weight; if (roll <= 0) return p; }
+  return pool[pool.length - 1];
 }
+
+function matchEvents(club, goals) {
+  const events = [];
+  const minutes = new Set();
+  for (let i = 0; i < goals; i++) {
+    let minute = ri(2, 90);
+    while (minutes.has(minute)) minute = ri(2, 90);
+    minutes.add(minute);
+    const scorer = pickWeighted(club.players);
+    const assist = Math.random() < 0.72 ? pickWeighted(club.players, scorer.name).name : null;
+    events.push({ minute, scorer: scorer.name, assist, teamId: club.id });
+  }
+  return events.sort((a, b) => a.minute - b.minute);
+}
+
+// Simula um jogo. Zebras frequentes: a diferença de força pesa pouco no xG,
+// cada time tem "forma do dia" e o xG tem piso e teto — favorito segue
+// favorito, mas o menor vence com regularidade.
+export function simulateMatch(homeId, awayId, userCtx) {
+  const home = teamById[homeId], away = teamById[awayId];
+  const tacticOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
+  const ht = tacticOf(homeId), at = tacticOf(awayId);
+  const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 + (userCtx.fitness - 70) / 15 : 0);
+  const hStr = home.strength + bonusOf(homeId) + rand(-7, 7);
+  const aStr = away.strength + bonusOf(awayId) + rand(-7, 7);
+  const homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.036 + ht.attack - at.defense));
+  const awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense));
+  const homeGoals = poisson(homeXg), awayGoals = poisson(awayXg);
+
+  const statsFor = (xg, goals, oppGoals) => {
+    const shots = Math.max(goals + ri(2, 6), Math.round(xg * rand(4.2, 6.4)));
+    const onTarget = Math.max(goals, Math.min(shots, Math.round(shots * rand(0.3, 0.48))));
+    const passes = ri(300, 620);
+    return {
+      shots, onTarget, xg: Number(xg.toFixed(2)),
+      bigChances: Math.max(goals, Math.round(xg * rand(0.8, 1.5))),
+      corners: ri(1, 11), offsides: ri(0, 5), passes,
+      passAcc: ri(72, 91), finalThird: Math.round(passes * rand(0.18, 0.34)),
+      duels: ri(38, 68), saves: Math.max(0, oppGoals + ri(0, 5)),
+      tackles: ri(10, 26), interceptions: ri(6, 18), clearances: ri(12, 34),
+      fouls: ri(8, 20), yellows: ri(0, 5), reds: Math.random() < 0.08 ? 1 : 0,
+      touchesBox: Math.round(shots * rand(1.4, 2.6)),
+    };
+  };
+  const hs = statsFor(homeXg, homeGoals, awayGoals);
+  const as = statsFor(awayXg, awayGoals, homeGoals);
+  const possessionHome = clamp(50 + (hStr - aStr) * 0.7 + rand(-9, 9), 28, 72);
+  hs.possession = possessionHome; as.possession = 100 - possessionHome;
+
+  const events = [...matchEvents(home, homeGoals), ...matchEvents(away, awayGoals)]
+    .sort((a, b) => a.minute - b.minute);
+  const cards = [];
+  for (const [club, st] of [[home, hs], [away, as]]) {
+    for (let i = 0; i < st.yellows; i++) cards.push({ minute: ri(5, 90), player: pickWeighted(club.players).name, teamId: club.id, type: "amarelo" });
+    if (st.reds) cards.push({ minute: ri(30, 90), player: pickWeighted(club.players).name, teamId: club.id, type: "vermelho" });
+  }
+  cards.sort((a, b) => a.minute - b.minute);
+  const subs = [home, away].flatMap((club) =>
+    [ri(55, 70), ri(70, 85)].map((minute) => ({ minute, player: pickWeighted(club.players).name, teamId: club.id })));
+  const bestPool = [...home.players, ...away.players];
+  const best = pickWeighted(bestPool);
+  const bestTeam = home.players.includes(best) ? home : away;
+
+  return {
+    home: homeId, away: awayId, homeGoals, awayGoals, events, cards, subs,
+    stats: { home: hs, away: as },
+    bestPlayer: { name: best.name, teamId: bestTeam.id, rating: Number(rand(7.4, 9.6).toFixed(1)) },
+  };
+}
+
+export function applyResult(table, match) {
+  const next = table.map((row) => ({ ...row }));
+  const h = next.find((r) => r.id === match.home);
+  const a = next.find((r) => r.id === match.away);
+  h.gf += match.homeGoals; h.ga += match.awayGoals;
+  a.gf += match.awayGoals; a.ga += match.homeGoals;
+  if (match.homeGoals > match.awayGoals) { h.points += 3; h.wins++; a.losses++; }
+  else if (match.homeGoals < match.awayGoals) { a.points += 3; a.wins++; h.losses++; }
+  else { h.points++; a.points++; h.draws++; a.draws++; }
+  return next;
+}
+
+export function playerStats(results) {
+  const map = new Map();
+  const bump = (name, teamId, key) => {
+    const id = `${teamId}:${name}`;
+    if (!map.has(id)) map.set(id, { name, teamId, goals: 0, assists: 0 });
+    map.get(id)[key]++;
+  };
+  for (const round of results) for (const m of round) for (const e of m.events) {
+    bump(e.scorer, e.teamId, "goals");
+    if (e.assist) bump(e.assist, e.teamId, "assists");
+  }
+  const all = [...map.values()];
+  return {
+    scorers: all.filter((p) => p.goals > 0).sort((a, b) => b.goals - a.goals || b.assists - a.assists).slice(0, 15),
+    assists: all.filter((p) => p.assists > 0).sort((a, b) => b.assists - a.assists || b.goals - a.goals).slice(0, 15),
+  };
+}
+
+export const money = (v) => `R$ ${v.toFixed(1).replace(".", ",")} mi`;
+export const initialPatrimonio = (club) => Math.round((club.strength - 58) * 4.5);

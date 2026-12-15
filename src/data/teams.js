@@ -1,22 +1,31 @@
+// 20 clubes oficiais da Série A 2026, com cidade, cores, escudo (Wikimedia,
+// com fallback visual no componente Crest) e principais jogadores reais.
+const crest = (file) =>
+  `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=160`;
+
+const P = (name, pos, weight) => ({ name, pos, weight });
+
 export const teams = [
-  { id: "athletico", name: "Athletico Paranaense", strength: 76, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "atletico-mg", name: "Atlético Mineiro", strength: 84, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "bahia", name: "Bahia", strength: 80, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "botafogo", name: "Botafogo", strength: 85, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "chapecoense", name: "Chapecoense", strength: 68, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "corinthians", name: "Corinthians", strength: 82, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "coritiba", name: "Coritiba", strength: 70, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "cruzeiro", name: "Cruzeiro", strength: 83, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "flamengo", name: "Flamengo", strength: 90, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "fluminense", name: "Fluminense", strength: 83, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "gremio", name: "Grêmio", strength: 79, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "internacional", name: "Internacional", strength: 80, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "mirassol", name: "Mirassol", strength: 74, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "palmeiras", name: "Palmeiras", strength: 88, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "bragantino", name: "Red Bull Bragantino", strength: 78, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "remo", name: "Remo", strength: 66, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "santos", name: "Santos", strength: 76, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "sao-paulo", name: "São Paulo", strength: 83, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "vasco", name: "Vasco da Gama", strength: 77, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
-  { id: "vitoria", name: "Vitória", strength: 71, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 },
+  { id:"athletico", name:"Athletico Paranaense", short:"CAP", city:"Curitiba/PR", strength:76, color:"#e11d2e", crest:crest("Athletico Paranaense logo.svg"), players:[P("Mycael","GOL",1),P("Esquivel","DEF",3),P("Belezi","DEF",2),P("Zapelli","MEI",7),P("Felipinho","MEI",4),P("Julimar","ATA",8),P("Viveros","ATA",10),P("Leozinho","ATA",7)] },
+  { id:"atletico-mg", name:"Atlético Mineiro", short:"CAM", city:"Belo Horizonte/MG", strength:84, color:"#9ca3af", crest:crest("Clube Atlético Mineiro logo.svg"), players:[P("Everson","GOL",1),P("Lyanco","DEF",3),P("Junior Alonso","DEF",3),P("Gustavo Scarpa","MEI",7),P("Bernard","MEI",6),P("Hulk","ATA",12),P("Dudu","ATA",8),P("Rony","ATA",8)] },
+  { id:"bahia", name:"Bahia", short:"BAH", city:"Salvador/BA", strength:80, color:"#2563eb", crest:crest("Esporte Clube Bahia logo.svg"), players:[P("Ronaldo","GOL",1),P("Gilberto","DEF",3),P("Ramos Mingo","DEF",2),P("Caio Alexandre","MEI",5),P("Éverton Ribeiro","MEI",7),P("Jean Lucas","MEI",6),P("Ademir","ATA",7),P("Erick Pulga","ATA",8),P("Willian José","ATA",10)] },
+  { id:"botafogo", name:"Botafogo", short:"BOT", city:"Rio de Janeiro/RJ", strength:85, color:"#e5e7eb", crest:crest("Botafogo de Futebol e Regatas logo.svg"), players:[P("John","GOL",1),P("Vitinho","DEF",3),P("Alexander Barboza","DEF",3),P("Marlon Freitas","MEI",5),P("Savarino","MEI",8),P("Artur","ATA",8),P("Arthur Cabral","ATA",10),P("Chris Ramos","ATA",8)] },
+  { id:"chapecoense", name:"Chapecoense", short:"CHA", city:"Chapecó/SC", strength:68, color:"#16a34a", crest:crest("Associação Chapecoense de Futebol logo.svg"), players:[P("Léo Vieira","GOL",1),P("Bruno Leonardo","DEF",2),P("Bressan","DEF",2),P("Rafael Carvalheira","MEI",6),P("Giovanni Augusto","MEI",6),P("Marcinho","ATA",7),P("Perotti","ATA",9),P("Neto Pessoa","ATA",8)] },
+  { id:"corinthians", name:"Corinthians", short:"COR", city:"São Paulo/SP", strength:82, color:"#e5e7eb", crest:crest("Sport Club Corinthians Paulista logo.svg"), players:[P("Hugo Souza","GOL",1),P("Matheuzinho","DEF",3),P("André Ramalho","DEF",2),P("Raniele","MEI",4),P("Rodrigo Garro","MEI",8),P("Breno Bidon","MEI",5),P("Memphis Depay","ATA",11),P("Yuri Alberto","ATA",11)] },
+  { id:"coritiba", name:"Coritiba", short:"CFC", city:"Curitiba/PR", strength:70, color:"#15803d", crest:crest("Coritiba Foot Ball Club logo.svg"), players:[P("Pedro Rangel","GOL",1),P("Alex Silva","DEF",3),P("Maicon","DEF",2),P("Sebastián Gómez","MEI",4),P("Josué","MEI",6),P("Lucas Ronier","ATA",7),P("Gustavo Coutinho","ATA",9),P("Dellatorre","ATA",8)] },
+  { id:"cruzeiro", name:"Cruzeiro", short:"CRU", city:"Belo Horizonte/MG", strength:83, color:"#3b82f6", crest:crest("Cruzeiro Esporte Clube logo.svg"), players:[P("Cássio","GOL",1),P("William","DEF",3),P("Fabrício Bruno","DEF",3),P("Lucas Romero","MEI",4),P("Matheus Pereira","MEI",8),P("Christian","MEI",6),P("Kaio Jorge","ATA",11),P("Gabigol","ATA",10)] },
+  { id:"flamengo", name:"Flamengo", short:"FLA", city:"Rio de Janeiro/RJ", strength:90, color:"#dc2626", crest:crest("Clube de Regatas do Flamengo logo.svg"), players:[P("Agustín Rossi","GOL",1),P("Varela","DEF",3),P("Léo Pereira","DEF",3),P("Pulgar","MEI",4),P("Arrascaeta","MEI",10),P("Saúl Ñíguez","MEI",5),P("Bruno Henrique","ATA",9),P("Pedro","ATA",12),P("Gonzalo Plata","ATA",8)] },
+  { id:"fluminense", name:"Fluminense", short:"FLU", city:"Rio de Janeiro/RJ", strength:83, color:"#7f1d3a", crest:crest("Fluminense Football Club logo.svg"), players:[P("Fábio","GOL",1),P("Samuel Xavier","DEF",3),P("Thiago Silva","DEF",3),P("Martinelli","MEI",4),P("Ganso","MEI",6),P("Serna","ATA",8),P("Germán Cano","ATA",11),P("Everaldo","ATA",8)] },
+  { id:"gremio", name:"Grêmio", short:"GRE", city:"Porto Alegre/RS", strength:79, color:"#38bdf8", crest:crest("Grêmio Foot-Ball Porto Alegrense logo.svg"), players:[P("Tiago Volpi","GOL",1),P("João Pedro","DEF",3),P("Kannemann","DEF",2),P("Villasanti","MEI",5),P("Edenilson","MEI",5),P("Cristaldo","MEI",7),P("Amuzu","ATA",8),P("Braithwaite","ATA",10),P("Carlos Vinícius","ATA",9)] },
+  { id:"internacional", name:"Internacional", short:"INT", city:"Porto Alegre/RS", strength:80, color:"#ef4444", crest:crest("Sport Club Internacional logo.svg"), players:[P("Rochet","GOL",1),P("Braian Aguirre","DEF",3),P("Vitão","DEF",2),P("Fernando","MEI",4),P("Alan Patrick","MEI",9),P("Bruno Tabata","MEI",6),P("Borré","ATA",10),P("Enner Valencia","ATA",9),P("Vitinho","ATA",7)] },
+  { id:"mirassol", name:"Mirassol", short:"MIR", city:"Mirassol/SP", strength:74, color:"#eab308", crest:crest("Mirassol Futebol Clube logo.svg"), players:[P("Walter","GOL",1),P("Lucas Ramon","DEF",3),P("Jemmes","DEF",2),P("Neto Moura","MEI",4),P("Danielzinho","MEI",6),P("Gabriel","MEI",5),P("Reinaldo","DEF",4),P("Chico da Costa","ATA",10),P("Negueba","ATA",8)] },
+  { id:"palmeiras", name:"Palmeiras", short:"PAL", city:"São Paulo/SP", strength:88, color:"#22c55e", crest:crest("Sociedade Esportiva Palmeiras logo.svg"), players:[P("Weverton","GOL",1),P("Giay","DEF",3),P("Gustavo Gómez","DEF",3),P("Aníbal Moreno","MEI",4),P("Raphael Veiga","MEI",9),P("Maurício","MEI",7),P("Felipe Anderson","ATA",7),P("Vitor Roque","ATA",11),P("Flaco López","ATA",10)] },
+  { id:"bragantino", name:"Red Bull Bragantino", short:"RBB", city:"Bragança Paulista/SP", strength:78, color:"#f8fafc", crest:crest("Red Bull Bragantino logo.svg"), players:[P("Cleiton","GOL",1),P("Nathan Mendes","DEF",3),P("Pedro Henrique","DEF",2),P("Gabriel","MEI",4),P("Jhon Jhon","MEI",7),P("Lucas Barbosa","ATA",7),P("Eduardo Sasha","ATA",9),P("Isidro Pitta","ATA",9)] },
+  { id:"remo", name:"Remo", short:"REM", city:"Belém/PA", strength:66, color:"#1d4ed8", crest:crest("Clube do Remo logo.svg"), players:[P("Marcelo Rangel","GOL",1),P("Marcelinho","DEF",3),P("Reynaldo","DEF",2),P("Caio Vinícius","MEI",4),P("Jaderson","MEI",6),P("Pedro Rocha","ATA",9),P("Ytalo","ATA",8),P("Janderson","ATA",7)] },
+  { id:"santos", name:"Santos", short:"SAN", city:"Santos/SP", strength:76, color:"#f8fafc", crest:crest("Santos Futebol Clube logo.svg"), players:[P("Gabriel Brazão","GOL",1),P("Mayke","DEF",3),P("Gil","DEF",2),P("João Schmidt","MEI",4),P("Neymar","MEI",11),P("Rollheiser","MEI",7),P("Guilherme","ATA",8),P("Tiquinho Soares","ATA",10)] },
+  { id:"sao-paulo", name:"São Paulo", short:"SAO", city:"São Paulo/SP", strength:83, color:"#ef4444", crest:crest("São Paulo Futebol Clube logo.svg"), players:[P("Rafael","GOL",1),P("Cédric Soares","DEF",3),P("Arboleda","DEF",3),P("Alisson","MEI",5),P("Oscar","MEI",7),P("Lucas Moura","ATA",9),P("Luciano","ATA",9),P("Calleri","ATA",11),P("André Silva","ATA",8)] },
+  { id:"vasco", name:"Vasco da Gama", short:"VAS", city:"Rio de Janeiro/RJ", strength:77, color:"#e5e7eb", crest:crest("Club de Regatas Vasco da Gama logo.svg"), players:[P("Léo Jardim","GOL",1),P("Paulo Henrique","DEF",3),P("Lucas Freitas","DEF",2),P("Hugo Moura","MEI",4),P("Philippe Coutinho","MEI",8),P("Nuno Moreira","ATA",7),P("Rayan","ATA",9),P("Vegetti","ATA",11)] },
+  { id:"vitoria", name:"Vitória", short:"VIT", city:"Salvador/BA", strength:71, color:"#dc2626", crest:crest("Esporte Clube Vitória logo.svg"), players:[P("Lucas Arcanjo","GOL",1),P("Cáceres","DEF",3),P("Camutanga","DEF",2),P("Baralhas","MEI",4),P("Matheuzinho","MEI",7),P("Erick","ATA",8),P("Renato Kayzer","ATA",10),P("Fabri","ATA",7)] },
 ];
+
+export const teamById = Object.fromEntries(teams.map((t) => [t.id, t]));

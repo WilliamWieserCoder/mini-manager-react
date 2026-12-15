@@ -1,64 +1,488 @@
-import { useEffect, useState } from "react";
-import { teams as initialTeams } from "./data/teams";
+import { useEffect, useMemo, useState } from "react";
+import { teams as CLUBS, teamById } from "./data/teams.js";
 import { StandingsTable } from "./components/StandingsTable";
-import { simulateRound } from "./logic/simulate";
+import { Crest } from "./components/Crest";
+import {
+  TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
+  applyResult, sortTable, playerStats, money, initialPatrimonio, clamp,
+} from "./logic/simulate.js";
 
-const SAVE_KEY = "mini-manager-react-save";
+const SAVE_KEY = "mini-manager-brasileirao-save-v2";
+const HISTORY_KEY = "mini-manager-brasileirao-historico-v2";
+const FIXTURES = buildFixtures();
 
-function loadSave() {
+function load(key, fallback) {
   try {
-    const saved = localStorage.getItem(SAVE_KEY);
-    return saved ? JSON.parse(saved) : null;
-  } catch {
-    return null;
-  }
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch { return fallback; }
 }
 
+function freshSeason(clubId) {
+  const club = teamById[clubId];
+  return {
+    clubId, round: 0, table: emptyTable(), results: [],
+    patrimonio: initialPatrimonio(club), morale: 65, fitness: 85, bonus: 0,
+    tacticId: "equilibrio", phase: "preview", decisionDone: [], archived: false,
+    lastDecision: null,
+  };
+}
+
+const difficulty = (s) => (s >= 85 ? "Favorito ao título" : s >= 80 ? "Briga por Libertadores" : s >= 75 ? "Meio de tabela" : s >= 70 ? "Fugir do rebaixamento" : "Missão quase impossível");
+
 export default function App() {
-  const [teams, setTeams] = useState(() => loadSave()?.teams ?? initialTeams);
-  const [round, setRound] = useState(() => loadSave()?.round ?? 0);
-  const [results, setResults] = useState(() => loadSave()?.results ?? []);
+  const [season, setSeason] = useState(() => load(SAVE_KEY, null));
+  const [history, setHistory] = useState(() => load(HISTORY_KEY, []));
+  const [tab, setTab] = useState("jogo");
+  const [copied, setCopied] = useState(false);
+  const [confirmErase, setConfirmErase] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ teams, round, results }));
-  }, [teams, round, results]);
+    if (season) localStorage.setItem(SAVE_KEY, JSON.stringify(season));
+  }, [season]);
+  useEffect(() => {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(history));
+  }, [history]);
+
+  const club = season ? teamById[season.clubId] : null;
+  const sorted = useMemo(() => (season ? sortTable(season.table) : []), [season]);
+  const myPosition = season ? sorted.findIndex((r) => r.id === season.clubId) + 1 : 0;
+  const myRow = season ? season.table.find((r) => r.id === season.clubId) : null;
+  const stats = useMemo(() => playerStats(season?.results ?? []), [season]);
+  const nextFixture = season && season.round < 38
+    ? FIXTURES[season.round].find((m) => m.home === season.clubId || m.away === season.clubId)
+    : null;
+  const lastMatch = season?.results.length
+    ? season.results[season.results.length - 1].find((m) => m.home === season.clubId || m.away === season.clubId)
+    : null;
+  const finished = season?.round >= 38;
+
+  function chooseClub(clubId) {
+    setSeason(freshSeason(clubId));
+    setTab("jogo");
+  }
 
   function playRound() {
-    const next = simulateRound(teams);
-    setTeams(next.teams);
-    setResults(next.results);
-    setRound(round + 1);
+    if (!season || finished) return;
+    const tactic = TACTICS.find((t) => t.id === season.tacticId);
+    const ctx = { clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale, fitness: season.fitness };
+    const matches = FIXTURES[season.round].map((m) => simulateMatch(m.home, m.away, ctx));
+    let table = season.table;
+    for (const m of matches) table = applyResult(table, m);
+    const mine = matches.find((m) => m.home === season.clubId || m.away === season.clubId);
+    const myGoals = mine.home === season.clubId ? mine.homeGoals : mine.awayGoals;
+    const oppGoals = mine.home === season.clubId ? mine.awayGoals : mine.homeGoals;
+    const result = myGoals > oppGoals ? "win" : myGoals < oppGoals ? "loss" : "draw";
+    const atHome = mine.home === season.clubId;
+    const revenue = (atHome ? 2.4 : 1.1) + (result === "win" ? 1.2 : result === "draw" ? 0.5 : 0) - tactic.cost;
+    const round = season.round + 1;
+    const next = {
+      ...season, table, results: [...season.results, matches], round,
+      patrimonio: Math.max(0, Number((season.patrimonio + revenue - 1.6).toFixed(1))),
+      morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
+      fitness: clamp(season.fitness + tactic.fitness + 5),
+      phase: round >= 38 ? "final" : DECISIONS[round] && !season.decisionDone.includes(round) ? "decision" : "report",
+      lastDecision: null,
+    };
+    setSeason(next);
+    setTab("jogo");
+    if (round >= 38 && !season.archived) archive(next);
+  }
+
+  function archive(finalSeason) {
+    const table = sortTable(finalSeason.table);
+    const pos = table.findIndex((r) => r.id === finalSeason.clubId) + 1;
+    const row = finalSeason.table.find((r) => r.id === finalSeason.clubId);
+    const entry = {
+      id: `${Date.now()}`, date: new Date().toISOString(), clubId: finalSeason.clubId,
+      position: pos, points: row.points, wins: row.wins, draws: row.draws, losses: row.losses,
+      gf: row.gf, ga: row.ga, championId: table[0].id,
+      patrimonio: finalSeason.patrimonio, summary: buildSummary(finalSeason),
+    };
+    setHistory((h) => [entry, ...h]);
+    setSeason((s) => (s ? { ...s, archived: true } : s));
+  }
+
+  function decide(option) {
+    const round = season.round;
+    setSeason({ ...option.apply(season), phase: "report", decisionDone: [...season.decisionDone, round], lastDecision: option.label });
   }
 
   function restart() {
-    setTeams(initialTeams);
-    setResults([]);
-    setRound(0);
+    localStorage.removeItem(SAVE_KEY);
+    setSeason(null);
+    setTab("jogo");
+    setConfirmErase(false);
+  }
+
+  function buildSummary(s = season) {
+    const table = sortTable(s.table);
+    const pos = table.findIndex((r) => r.id === s.clubId) + 1;
+    const row = s.table.find((r) => r.id === s.clubId);
+    const st = playerStats(s.results);
+    const names = (rows) => rows.map((r) => teamById[r.id].name).join(", ");
+    const verdict = pos === 1 ? "CAMPEÃO BRASILEIRO! 🏆" : pos <= 5 ? "Vaga na Libertadores!" : pos <= 7 ? "Pré-Libertadores garantida." : pos <= 13 ? "Sul-Americana garantida." : pos >= 17 ? "Rebaixado. Que temporada dura." : "Temporada de meio de tabela.";
+    return [
+      `⚽ Mini Manager Brasileirão — resumo da temporada`,
+      `${teamById[s.clubId].name}: ${pos}º lugar, ${row.points} pontos (${row.wins}V ${row.draws}E ${row.losses}D, ${row.gf} gols pró, ${row.ga} contra).`,
+      verdict,
+      `Campeão: ${teamById[table[0].id].name} (${table[0].points} pts).`,
+      `Libertadores: ${names(table.slice(0, 5))}.`,
+      `Pré-Libertadores: ${names(table.slice(5, 7))}.`,
+      `Sul-Americana: ${names(table.slice(7, 13))}.`,
+      `Rebaixados: ${names(table.slice(16))}.`,
+      st.scorers[0] ? `Artilheiro: ${st.scorers[0].name} (${teamById[st.scorers[0].teamId].name}), ${st.scorers[0].goals} gols.` : "",
+      st.assists[0] ? `Líder de assistências: ${st.assists[0].name} (${teamById[st.assists[0].teamId].name}), ${st.assists[0].assists}.` : "",
+      `Patrimônio final: ${money(s.patrimonio)}.`,
+      `Criado por WilliamWieserCoder`,
+    ].filter(Boolean).join("\n");
+  }
+
+  async function shareSummary() {
+    const text = buildSummary();
+    try {
+      if (navigator.share) { await navigator.share({ title: "Mini Manager Brasileirão", text }); return; }
+      throw new Error("sem compartilhamento nativo");
+    } catch {
+      try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2500); } catch { /* clipboard indisponível */ }
+    }
+  }
+
+  if (!season) {
+    return (
+      <main>
+        <header className="hero">
+          <p className="eyebrow">Série A 2026 · 38 rodadas</p>
+          <h1>Mini Manager Brasileirão</h1>
+          <div className="intro">
+            <p>Você é o treinador de um dos 20 clubes da Série A. São <strong>38 rodadas</strong>, ida e volta, contra todos os adversários oficiais.</p>
+            <ol>
+              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática: pressão total, equilíbrio, retranca ou base e ousadia.</li>
+              <li><strong>Cuide do patrimônio, da moral e do fôlego</strong> do elenco — e tome decisões de bastidores na janela, no returno e na reta final.</li>
+              <li><strong>Some pontos e suba na tabela:</strong> o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos são rebaixados. A missão muda conforme o tamanho do clube.</li>
+            </ol>
+            <p className="hint">Você pode trocar de clube até jogar a 1ª rodada. A temporada salva automaticamente neste aparelho.</p>
+          </div>
+        </header>
+        <section className="club-grid" aria-label="Escolha seu clube">
+          {CLUBS.map((c) => (
+            <button key={c.id} className="club-card" onClick={() => chooseClub(c.id)} style={{ "--club": c.color }}>
+              <Crest club={c} size={64} />
+              <strong>{c.name}</strong>
+              <span>{c.city}</span>
+              <span>Força {c.strength} · {difficulty(c.strength)}</span>
+              <span>Patrimônio inicial: {money(initialPatrimonio(c))}</span>
+            </button>
+          ))}
+        </section>
+        {history.length > 0 && <HistoryList history={history} setHistory={setHistory} />}
+        <Footer />
+      </main>
+    );
   }
 
   return (
     <main>
-      <h1>Mini Manager Brasileirão</h1>
-      <p>Rodada {round} de 38</p>
-      <button onClick={playRound} disabled={round >= 38}>
-        Simular rodada
-      </button>
-      <button onClick={restart}>Reiniciar temporada</button>
+      <header className="topbar" style={{ "--club": club.color }}>
+        <div className="topbar-club">
+          <Crest club={club} size={52} />
+          <div>
+            <h1>{club.name}</h1>
+            <p>{finished ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · {myPosition}º lugar · {myRow.points} pts</p>
+          </div>
+        </div>
+        <div className="indicators">
+          <span>Patrimônio<strong>{money(season.patrimonio)}</strong></span>
+          <span>Moral<strong>{season.morale}</strong></span>
+          <span>Fôlego<strong>{season.fitness}</strong></span>
+        </div>
+      </header>
 
-      {results.length > 0 && (
-        <section>
-          <h2>Resultados da rodada {round}</h2>
-          <ul>
-            {results.map((result, index) => (
-              <li key={index}>
-                {result.home} {result.homeGoals} x {result.awayGoals} {result.away}
-              </li>
-            ))}
-          </ul>
+      <nav className="tabs">
+        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
+          <button key={id} className={tab === id ? "active" : ""} onClick={() => setTab(id)}>{label}</button>
+        ))}
+      </nav>
+
+      {tab === "jogo" && (
+        <>
+          {season.phase === "preview" && nextFixture && (
+            <section className="panel">
+              <h2>Rodada {season.round + 1}: próximo jogo</h2>
+              <Matchup match={nextFixture} />
+              <h3>Escolha a tática</h3>
+              <div className="tactics">
+                {TACTICS.map((t) => (
+                  <button key={t.id} className={season.tacticId === t.id ? "tactic active" : "tactic"}
+                    onClick={() => setSeason({ ...season, tacticId: t.id })}>
+                    <strong>{t.name}</strong><span>{t.desc}</span>
+                  </button>
+                ))}
+              </div>
+              <button className="primary big" onClick={playRound}>Jogar a rodada {season.round + 1}</button>
+              {season.round === 0 && (
+                <button className="ghost" onClick={restart}>Trocar de clube</button>
+              )}
+            </section>
+          )}
+
+          {season.phase === "decision" && lastMatch && (
+            <>
+              <MatchReport match={lastMatch} clubId={season.clubId} round={season.round}
+                continueLabel={null} onContinue={null} />
+              <section className="panel decision">
+                <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
+                <p>{DECISIONS[season.round].text}</p>
+                <div className="tactics">
+                  {DECISIONS[season.round].options.map((o) => (
+                    <button key={o.label} className="tactic" onClick={() => decide(o)}>
+                      <strong>{o.label}</strong><span>{o.desc}</span>
+                    </button>
+                  ))}
+                </div>
+              </section>
+            </>
+          )}
+
+          {season.phase === "report" && lastMatch && (
+            <MatchReport match={lastMatch} clubId={season.clubId} round={season.round}
+              note={season.lastDecision ? `Decisão de bastidores: ${season.lastDecision}.` : null}
+              continueLabel={`Continuar para a rodada ${season.round + 1}`}
+              onContinue={() => setSeason({ ...season, phase: "preview" })} />
+          )}
+
+          {finished && (
+            <section className="panel final">
+              <h2>{myPosition === 1 ? "🏆 Campeão brasileiro!" : "Fim da temporada"}</h2>
+              <p className="final-line">
+                O {club.name} terminou em <strong>{myPosition}º lugar</strong>, com {myRow.points} pontos
+                ({myRow.wins}V {myRow.draws}E {myRow.losses}D). Campeão: <strong>{teamById[sorted[0].id].name}</strong>.
+              </p>
+              <pre className="summary">{buildSummary()}</pre>
+              <div className="actions">
+                <button className="primary" onClick={shareSummary}>{copied ? "Resumo copiado!" : "Compartilhar / copiar resumo"}</button>
+                <button className="ghost" onClick={restart}>Nova temporada</button>
+              </div>
+              <StandingsTable teams={season.table} highlightId={season.clubId} />
+            </section>
+          )}
+
+          {!finished && lastMatch && season.phase === "preview" && (
+            <section className="panel my-game">
+              <h2>Meu último jogo (rodada {season.round})</h2>
+              <ScoreLine match={lastMatch} />
+              <p>{club.name} em {myPosition}º, com {myRow.points} pontos na campanha.</p>
+            </section>
+          )}
+        </>
+      )}
+
+      {tab === "tabela" && (
+        <section className="panel">
+          <h2>Tabela do Brasileirão</h2>
+          <StandingsTable teams={season.table} highlightId={season.clubId} />
         </section>
       )}
 
-      <StandingsTable teams={teams} />
+      {tab === "artilharia" && (
+        <section className="panel two-col">
+          <PlayerList title="⚽ Artilharia" rows={stats.scorers} field="goals" suffix="gols" />
+          <PlayerList title="🎯 Assistências" rows={stats.assists} field="assists" suffix="assist." />
+        </section>
+      )}
+
+      {tab === "calendario" && (
+        <section className="panel">
+          <h2>Calendário — jogos do {club.name}</h2>
+          <ol className="calendar">
+            {FIXTURES.map((matches, i) => {
+              const fixture = matches.find((m) => m.home === season.clubId || m.away === season.clubId);
+              const played = season.results[i]?.find((m) => m.home === season.clubId || m.away === season.clubId);
+              return (
+                <li key={i} className={played ? "played" : i === season.round ? "next" : ""}>
+                  <span className="cal-round">R{i + 1}</span>
+                  {played ? <ScoreLine match={played} compact /> : <span>{teamById[fixture.home].name} x {teamById[fixture.away].name}</span>}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      )}
+
+      {tab === "historico" && <HistoryList history={history} setHistory={setHistory} />}
+
+      <div className="danger-zone">
+        {confirmErase ? (
+          <>
+            <span>Apagar a temporada atual e voltar à escolha de clube? O histórico é preservado.</span>
+            <button className="ghost danger" onClick={restart}>Sim, apagar temporada</button>
+            <button className="ghost" onClick={() => setConfirmErase(false)}>Cancelar</button>
+          </>
+        ) : (
+          <button className="ghost" onClick={() => setConfirmErase(true)}>Apagar temporada atual</button>
+        )}
+        <span className="saved-note">Temporada salva automaticamente neste aparelho.</span>
+      </div>
+      <Footer />
     </main>
+  );
+}
+
+function Footer() {
+  return (
+    <footer>
+      <p>Mini Manager Brasileirão — jogo de fã, sem afiliação com clubes ou federações. Escudos e nomes pertencem aos seus donos.</p>
+      <p className="signature">Criado por <strong>WilliamWieserCoder</strong></p>
+      <p className="signature-links">
+        <a href="https://www.linkedin.com/in/william-wieser-65ba2b244/" target="_blank" rel="noreferrer">LinkedIn</a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/WilliamWieserCoder" target="_blank" rel="noreferrer">GitHub</a>
+      </p>
+    </footer>
+  );
+}
+
+function Matchup({ match }) {
+  const home = teamById[match.home], away = teamById[match.away];
+  return (
+    <div className="matchup">
+      <div><Crest club={home} size={76} /><strong>{home.name}</strong><span>Força {home.strength}</span></div>
+      <span className="versus">x</span>
+      <div><Crest club={away} size={76} /><strong>{away.name}</strong><span>Força {away.strength}</span></div>
+    </div>
+  );
+}
+
+function ScoreLine({ match, compact }) {
+  const home = teamById[match.home], away = teamById[match.away];
+  return (
+    <span className={compact ? "score compact" : "score"}>
+      <Crest club={home} size={compact ? 20 : 28} /> {home.name} <strong>{match.homeGoals} x {match.awayGoals}</strong> {away.name} <Crest club={away} size={compact ? 20 : 28} />
+    </span>
+  );
+}
+
+const STAT_ROWS = [
+  ["possession", "Posse de bola (%)"], ["shots", "Finalizações"], ["onTarget", "No alvo"],
+  ["xg", "Gols esperados (xG)"], ["bigChances", "Grandes chances"], ["touchesBox", "Toques na área"],
+  ["corners", "Escanteios"], ["offsides", "Impedimentos"], ["passes", "Passes"],
+  ["passAcc", "Precisão de passe (%)"], ["finalThird", "Passes no terço final"],
+  ["duels", "Duelos vencidos"], ["saves", "Defesas do goleiro"], ["tackles", "Desarmes"],
+  ["interceptions", "Interceptações"], ["clearances", "Cortes"], ["fouls", "Faltas"],
+];
+
+function MatchReport({ match, clubId, round, continueLabel, onContinue, note }) {
+  const home = teamById[match.home], away = teamById[match.away];
+  const mineHome = match.home === clubId;
+  const myGoals = mineHome ? match.homeGoals : match.awayGoals;
+  const oppGoals = mineHome ? match.awayGoals : match.homeGoals;
+  const opp = mineHome ? away : home;
+  const headline = myGoals > oppGoals
+    ? (teamById[clubId].strength + 8 < opp.strength ? "Zebra! O gigante caiu." : "Vitória!")
+    : myGoals < oppGoals
+      ? (teamById[clubId].strength > opp.strength + 8 ? "Tropeço inesperado." : "Derrota.")
+      : "Empate.";
+  const timeline = [
+    ...match.events.map((e) => ({ minute: e.minute, text: `⚽ ${e.scorer} (${teamById[e.teamId].short})${e.assist ? ` — assistência de ${e.assist}` : ""}` })),
+    ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})` })),
+    ...match.subs.map((s) => ({ minute: s.minute, text: `🔁 Substituição no ${teamById[s.teamId].name}: entra ${s.player}` })),
+  ].sort((a, b) => a.minute - b.minute);
+
+  return (
+    <section className="panel report">
+      <div className="report-head">
+        <h2>Rodada {round} — {headline}</h2>
+        {continueLabel && <button className="primary" onClick={onContinue}>{continueLabel}</button>}
+      </div>
+      {note && <p className="hint">{note}</p>}
+      <div className="matchup score-big">
+        <div><Crest club={home} size={72} /><strong>{home.name}</strong></div>
+        <span className="big-score">{match.homeGoals} x {match.awayGoals}</span>
+        <div><Crest club={away} size={72} /><strong>{away.name}</strong></div>
+      </div>
+      <div className="goals-list">
+        <div>{match.events.filter((e) => e.teamId === match.home).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
+        <div>{match.events.filter((e) => e.teamId === match.away).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
+      </div>
+      <p className="hint">Craque do jogo: <strong>{match.bestPlayer.name}</strong> ({teamById[match.bestPlayer.teamId].name}), nota {String(match.bestPlayer.rating).replace(".", ",")}.</p>
+      <div className="possession" aria-label="Posse de bola">
+        <span style={{ width: `${match.stats.home.possession}%`, background: home.color }} />
+        <span style={{ width: `${match.stats.away.possession}%`, background: away.color }} />
+      </div>
+      <div className="stats">
+        {STAT_ROWS.map(([key, label]) => {
+          const h = match.stats.home[key], a = match.stats.away[key];
+          const total = h + a || 1;
+          return (
+            <div className="stat-row" key={key}>
+              <strong>{h}</strong>
+              <div className="stat-mid">
+                <span>{label}</span>
+                <div className="stat-bars">
+                  <i style={{ width: `${(h / total) * 100}%`, background: home.color }} />
+                  <i style={{ width: `${(a / total) * 100}%`, background: away.color }} />
+                </div>
+              </div>
+              <strong>{a}</strong>
+            </div>
+          );
+        })}
+      </div>
+      <h3>Linha do tempo</h3>
+      <ul className="timeline">
+        {timeline.map((item, i) => <li key={i}><span>{item.minute}'</span>{item.text}</li>)}
+      </ul>
+      {continueLabel && <button className="primary big" onClick={onContinue}>{continueLabel}</button>}
+    </section>
+  );
+}
+
+function PlayerList({ title, rows, field, suffix }) {
+  return (
+    <div>
+      <h2>{title}</h2>
+      {rows.length === 0 ? <p className="hint">Ainda sem registros — jogue a primeira rodada.</p> : (
+        <ol className="players">
+          {rows.map((p, i) => (
+            <li key={`${p.teamId}-${p.name}`}>
+              <span>{i + 1}.</span>
+              <Crest club={teamById[p.teamId]} size={22} />
+              <span className="player-name">{p.name} <small>({teamById[p.teamId].name})</small></span>
+              <strong>{p[field]} {suffix}</strong>
+            </li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+function HistoryList({ history, setHistory }) {
+  const titles = history.filter((h) => h.position === 1).length;
+  const libertadores = history.filter((h) => h.position <= 5).length;
+  const best = history.length ? Math.min(...history.map((h) => h.position)) : null;
+  const avg = history.length ? (history.reduce((s, h) => s + h.points, 0) / history.length).toFixed(1).replace(".", ",") : null;
+  return (
+    <section className="panel">
+      <h2>Histórico de temporadas</h2>
+      {history.length === 0 ? <p className="hint">Nenhuma temporada concluída ainda. Termine as 38 rodadas e ela fica guardada aqui, mesmo ao reiniciar.</p> : (
+        <>
+          <p className="hint">{history.length} temporada(s) · {titles} título(s) · {libertadores} vaga(s) na Libertadores · melhor posição: {best}º · média de {avg} pontos.</p>
+          <ul className="history">
+            {history.map((h) => (
+              <li key={h.id}>
+                <Crest club={teamById[h.clubId]} size={30} />
+                <div>
+                  <strong>{teamById[h.clubId].name} — {h.position}º lugar, {h.points} pts</strong>
+                  <span>{h.wins}V {h.draws}E {h.losses}D · campeão: {teamById[h.championId].name} · {new Date(h.date).toLocaleDateString("pt-BR")}</span>
+                  {h.summary && <details><summary>Ver resumo completo</summary><pre className="summary">{h.summary}</pre></details>}
+                </div>
+                <button className="ghost small" onClick={() => setHistory(history.filter((x) => x.id !== h.id))}>Excluir</button>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }
