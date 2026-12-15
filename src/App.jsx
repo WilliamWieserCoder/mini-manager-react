@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { teams as CLUBS, teamById } from "./data/teams.js";
 import { StandingsTable } from "./components/StandingsTable";
 import { Crest } from "./components/Crest";
@@ -32,12 +32,30 @@ function freshSeason(clubId) {
 
 const difficulty = (s) => (s >= 85 ? "Favorito ao título" : s >= 80 ? "Briga por Libertadores" : s >= 75 ? "Meio de tabela" : s >= 70 ? "Fugir do rebaixamento" : "Missão quase impossível");
 
+// Tema neutro (verde/amarelo/azul) da tela de escolha; com clube escolhido —
+// ou pré-visualizado ao passar o mouse/tocar num card — o fundo e os destaques
+// assumem as cores do clube. Deriva do clube salvo, então persiste ao recarregar
+// e volta ao neutro ao apagar a temporada/trocar de clube.
+const NEUTRAL_THEME = { color: "#14532d", color2: "#1d4ed8", accent: "#16a34a", accentInk: "#ffffff" };
+
+function applyTheme(club) {
+  const t = club ?? NEUTRAL_THEME;
+  const root = document.documentElement.style;
+  root.setProperty("--theme-1", t.color);
+  root.setProperty("--theme-2", t.color2);
+  root.setProperty("--theme-accent", t.accent);
+  root.setProperty("--theme-accent-ink", t.accentInk);
+  document.querySelector('meta[name="theme-color"]')
+    ?.setAttribute("content", club ? t.color2 : "#0f172a");
+}
+
 export default function App() {
   const [season, setSeason] = useState(() => load(SAVE_KEY, null));
   const [history, setHistory] = useState(() => load(HISTORY_KEY, []));
   const [tab, setTab] = useState("jogo");
   const [copied, setCopied] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
+  const [previewId, setPreviewId] = useState(null);
 
   useEffect(() => {
     if (season) localStorage.setItem(SAVE_KEY, JSON.stringify(season));
@@ -47,6 +65,9 @@ export default function App() {
   }, [history]);
 
   const club = season ? teamById[season.clubId] : null;
+  // Clube da temporada manda no tema; na escolha, o card sob o mouse/foco pré-visualiza.
+  const themeClub = club ?? (previewId ? teamById[previewId] : null);
+  useLayoutEffect(() => { applyTheme(themeClub); }, [themeClub]);
   const sorted = useMemo(() => (season ? sortTable(season.table) : []), [season]);
   const myPosition = season ? sorted.findIndex((r) => r.id === season.clubId) + 1 : 0;
   const myRow = season ? season.table.find((r) => r.id === season.clubId) : null;
@@ -60,6 +81,7 @@ export default function App() {
   const finished = season?.round >= 38;
 
   function chooseClub(clubId) {
+    setPreviewId(null);
     setSeason(freshSeason(clubId));
     setTab("jogo");
   }
@@ -119,6 +141,7 @@ export default function App() {
   function restart() {
     localStorage.removeItem(SAVE_KEY);
     setSeason(null);
+    setPreviewId(null);
     setTab("jogo");
     setConfirmErase(false);
   }
@@ -172,9 +195,10 @@ export default function App() {
             <p className="hint">Você pode trocar de clube até jogar a 1ª rodada. A temporada salva automaticamente neste aparelho.</p>
           </div>
         </header>
-        <section className="club-grid" aria-label="Escolha seu clube">
+        <section className="club-grid" aria-label="Escolha seu clube" onMouseLeave={() => setPreviewId(null)}>
           {CLUBS.map((c) => (
-            <button key={c.id} className="club-card" onClick={() => chooseClub(c.id)} style={{ "--club": c.color }}>
+            <button key={c.id} className="club-card" onClick={() => chooseClub(c.id)} style={{ "--club": c.color }}
+              onMouseEnter={() => setPreviewId(c.id)} onFocus={() => setPreviewId(c.id)} onBlur={() => setPreviewId(null)}>
               <Crest club={c} size={64} />
               <strong>{c.name}</strong>
               <span>{c.city}</span>
