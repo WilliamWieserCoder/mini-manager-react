@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { teams as CLUBS, teamById } from "./data/teams.js";
 import { StandingsTable } from "./components/StandingsTable";
 import { Crest } from "./components/Crest";
@@ -79,6 +79,22 @@ export default function App() {
     ? season.results[season.results.length - 1].find((m) => m.home === season.clubId || m.away === season.clubId)
     : null;
   const finished = season?.round >= 38;
+
+  // No mobile, cada troca de tela volta ao topo sozinha, como se a página
+  // atualizasse: escolher clube, confirmar a rodada e ver o relatório,
+  // decisão de bastidores, continuar, tela final e nova temporada/trocar
+  // de clube. A chave é a identidade da tela (clube + rodada + fase), então
+  // selecionar tática ou qualquer outra renderização não rola a página.
+  // No desktop (>900px) nada muda.
+  const screenKey = season ? `${season.clubId}:${season.round}:${season.phase}` : "escolha";
+  const prevScreenKey = useRef(screenKey);
+  useEffect(() => {
+    if (prevScreenKey.current === screenKey) return;
+    prevScreenKey.current = screenKey;
+    if (window.matchMedia("(max-width: 900px)").matches) {
+      window.scrollTo(0, 0);
+    }
+  }, [screenKey]);
 
   function chooseClub(clubId) {
     setPreviewId(null);
