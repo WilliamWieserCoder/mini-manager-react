@@ -152,7 +152,9 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .match-narrative p { margin: 0 0 8px; line-height: 1.65; }
 .match-narrative p:last-child { margin-bottom: 0; }
 
-.match-highlights { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+.match-highlights { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 14px 0; }
+.highlight-leader { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.highlight-leader + .highlight-leader { margin-top: 8px; padding-top: 8px; border-top: 1px dashed color-mix(in srgb, var(--theme-accent) 40%, transparent); width: 100%; }
 .highlight-card {
   display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px;
   background: color-mix(in srgb, var(--theme-accent) 14%, rgba(2, 6, 23, .65));

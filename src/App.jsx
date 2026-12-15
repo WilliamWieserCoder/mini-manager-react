@@ -4,7 +4,7 @@ import { StandingsTable } from "./components/StandingsTable";
 import { Crest } from "./components/Crest";
 import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
-  applyResult, sortTable, playerStats, money, initialPatrimonio, clamp,
+  applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
 import { preMatchInfo } from "./logic/pregame.js";
@@ -448,6 +448,10 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
     ].sort((a, b) => b.saves - a.saves);
     return { ...list[0], otherSaves: list[1].saves, tied: list[0].saves === list[1].saves };
   })();
+  // Líder de assistências da partida: vem da simulação; em saves antigos
+  // (sem o campo), deriva dos eventos de gol guardados. Null = sem
+  // assistências no jogo (0 a 0 ou gols sem assistência).
+  const assists = match.assistLeader !== undefined ? match.assistLeader : assistLeader(match.events);
   const timeline = [
     ...match.events.map((e) => ({ minute: e.minute, text: `⚽ ${e.scorer} (${teamById[e.teamId].short})${e.assist ? ` — assistência de ${e.assist}` : ""}` })),
     ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})` })),
@@ -487,6 +491,32 @@ function MatchReport({ match, clubId, round, position, points, continueLabel, on
           <strong className="highlight-name">{goalkeeper.name}</strong>
           <span className="highlight-club"><Crest club={teamById[goalkeeper.teamId]} size={20} /> {teamById[goalkeeper.teamId].name}</span>
           <span className="highlight-value">{goalkeeper.saves} {goalkeeper.saves === 1 ? "defesa" : "defesas"}{goalkeeper.tied ? " (empate entre os goleiros)" : ""}</span>
+        </div>
+        <div className="highlight-card">
+          <span className="highlight-label">🎯 Líder de assistências</span>
+          {assists ? (
+            <>
+              {assists.leaders.slice(0, 3).map((leader) => (
+                <span className="highlight-leader" key={`${leader.teamId}:${leader.name}`}>
+                  <strong className="highlight-name">{leader.name}</strong>
+                  <span className="highlight-club"><Crest club={teamById[leader.teamId]} size={20} /> {teamById[leader.teamId].name}</span>
+                </span>
+              ))}
+              {assists.leaders.length > 3 && (
+                <span className="highlight-club">e mais {assists.leaders.length - 3} empatados</span>
+              )}
+              <span className="highlight-value">
+                {assists.assists} {assists.assists === 1 ? "assistência" : "assistências"}
+                {assists.leaders.length > 1 ? " (empate)" : ""}
+              </span>
+            </>
+          ) : (
+            <>
+              <strong className="highlight-name">—</strong>
+              <span className="highlight-club">Nenhum gol saiu de assistência</span>
+              <span className="highlight-value">Sem assistências nesta partida</span>
+            </>
+          )}
         </div>
       </div>
       <div className="goals-list">

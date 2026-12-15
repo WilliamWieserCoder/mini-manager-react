@@ -90,6 +90,29 @@ function matchEvents(club, goals) {
   return events.sort((a, b) => a.minute - b.minute);
 }
 
+// Líder de assistências da partida, derivado dos eventos de gol. Retorna
+// { leaders: [{ name, teamId }], assists } com todos os empatados no topo,
+// ou null quando não houve nenhuma assistência (0 a 0, gols sem assistência).
+// Exportado para o App derivar o mesmo dado de saves antigos, que só têm
+// os eventos guardados.
+export function assistLeader(events) {
+  const tally = new Map();
+  for (const e of events ?? []) {
+    if (!e.assist) continue;
+    const key = `${e.teamId}:${e.assist}`;
+    const row = tally.get(key) ?? { name: e.assist, teamId: e.teamId, assists: 0 };
+    row.assists++;
+    tally.set(key, row);
+  }
+  if (!tally.size) return null;
+  const rows = [...tally.values()].sort((a, b) => b.assists - a.assists);
+  const top = rows[0].assists;
+  return {
+    leaders: rows.filter((r) => r.assists === top).map(({ name, teamId }) => ({ name, teamId })),
+    assists: top,
+  };
+}
+
 // Simula um jogo. Zebras frequentes: a diferença de força pesa pouco no xG,
 // cada time tem "forma do dia" e o xG tem piso e teto — favorito segue
 // favorito, mas o menor vence com regularidade.
@@ -155,6 +178,7 @@ export function simulateMatch(homeId, awayId, userCtx) {
     stats: { home: hs, away: as },
     bestPlayer: { name: best.name, teamId: bestTeam.id, rating: Number(rand(7.4, 9.6).toFixed(1)) },
     goalkeeper,
+    assistLeader: assistLeader(events),
   };
 }
 

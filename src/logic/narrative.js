@@ -310,15 +310,19 @@ export function matchNarrative(match, context = {}) {
         `com ${possValue}% de posse, ${art(possLeader)} ${possLeader.name} rondou a área adversária o jogo inteiro`,
       ]));
     }
+    // Sem citar xG no texto (confunde quem lê): a leitura vira linguagem
+    // simples de futebol — quem criou as melhores chances, quem foi eficiente.
     if (winner && xgLeader.id !== winner.id && xgHigh - xgLow >= 0.8) {
       notes.push(pick([
-        `${art(loser)} ${loser.name} até criou mais (xG de ${fmt(xgHigh)} contra ${fmt(xgLow)}), mas futebol se decide na rede, não na estatística`,
-        `nos números, quem merecia mais era ${art(loser)} ${loser.name} (xG ${fmt(xgHigh)} a ${fmt(xgLow)}) — faltou capricho na hora de concluir`,
+        `${art(loser)} ${loser.name} até criou as melhores chances, mas futebol se decide na rede — faltou capricho na hora de concluir`,
+        `pelo que produziu, quem merecia mais era ${art(loser)} ${loser.name}: chegou mais, assustou mais, mas não transformou chance em gol`,
+        `${art(winner)} ${winner.name} foi eficiente nas chances que teve, enquanto ${art(loser)} ${loser.name} desperdiçou as suas`,
       ]));
     } else if (xgHigh - xgLow >= 1.2) {
       notes.push(pick([
-        `nos gols esperados, ${art(xgLeader)} ${xgLeader.name} foi bem superior (${fmt(xgHigh)} a ${fmt(xgLow)} de xG)`,
-        `o xG escancara o domínio ${doClub(xgLeader)}: ${fmt(xgHigh)} contra apenas ${fmt(xgLow)} do adversário`,
+        `as melhores chances do jogo foram ${doClub(xgLeader)}, que produziu bem mais que o adversário`,
+        `${art(xgLeader)} ${xgLeader.name} criou muito mais perigo que o adversário do início ao fim`,
+        `em chances claras, ${art(xgLeader)} ${xgLeader.name} foi bem superior — o placar até ficou barato`,
       ]));
     }
     const shotsLeader = hs.shots >= as.shots ? home : away;
