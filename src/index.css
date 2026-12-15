@@ -231,14 +231,131 @@ footer { text-align: center; color: #94a3b8; font-size: 13px; border-top: 3px so
 footer .signature { font-size: 15px; }
 footer .signature strong { color: var(--theme-accent-soft); }
 
+/* ===== Mobile: o jogo ocupa a tela como um app =====
+   Foco em telas ≤640px: margens mínimas, painéis de ponta a ponta,
+   alvos de toque ≥44px, abas roláveis fixas no topo e nada de
+   overflow horizontal da página. Desktop não muda. */
+html, body { overflow-x: clip; }
+body { -webkit-text-size-adjust: 100%; }
+button, a { -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+img { max-width: 100%; }
+
 @media (max-width: 640px) {
-  main { padding: 16px 10px 32px; }
-  .panel { padding: 16px 14px; }
+  main {
+    padding: 12px max(8px, env(safe-area-inset-right)) calc(28px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
+  }
+  h2 { font-size: 19px; margin-bottom: 10px; }
+  h3 { margin: 16px 0 8px; font-size: 16px; }
+  .panel { padding: 14px 12px; border-radius: 12px; margin-bottom: 12px; }
+
+  /* Escolha de clube: 2 por linha, confortável ao toque */
+  .hero { margin-bottom: 16px; }
+  .intro { padding: 14px 16px; margin-top: 14px; line-height: 1.5; }
+  .intro ol { padding-left: 20px; }
+  .club-grid { grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .club-card { padding: 14px 8px; gap: 4px; min-height: 44px; border-radius: 12px; }
+  .club-card:hover { transform: none; }
+  .club-card .crest, .club-card .crest-fallback { width: 52px; height: 52px; }
+  .club-card strong { font-size: 15px; line-height: 1.2; }
+  .club-card span { font-size: 12px; line-height: 1.35; }
+
+  /* Topo: clube + indicadores em grade de 3, sem desperdício */
+  .topbar { padding: 12px; gap: 10px; border-radius: 12px; margin-bottom: 10px; }
+  .topbar-club { gap: 10px; min-width: 0; }
+  .topbar-club .crest, .topbar-club .crest-fallback { width: 44px; height: 44px; flex: none; }
+  .topbar-club h1 { font-size: 21px; line-height: 1.15; }
+  .topbar-club p { font-size: 13px; }
+  .indicators { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
+  .indicators span { min-width: 0; padding: 7px 4px; font-size: 10px; }
+  .indicators strong { font-size: 15px; }
+
+  /* Abas: linha única rolável, fixa no topo ao rolar a página */
+  .tabs {
+    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+    position: sticky; top: 0; z-index: 20;
+    margin: 0 -8px 12px; padding: 6px 8px;
+    background: color-mix(in srgb, #0f172a 88%, transparent);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+  }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs button { flex: none; min-height: 44px; padding: 10px 16px; }
+
+  /* Confronto e placar proporcionais à largura */
+  .matchup { gap: 10px; margin: 6px 0 14px; }
+  .matchup > div { max-width: none; flex: 1; min-width: 0; }
+  .versus { font-size: 20px; flex: none; }
+  .prematch { padding: 12px 10px; margin: 8px 0 14px; border-radius: 12px; }
+  .prematch .crest, .prematch .crest-fallback { width: 56px; height: 56px; }
+  .prematch-side strong { font-size: 15px; line-height: 1.2; }
+  .prematch-side span { font-size: 12px; }
+  .form-badges i { width: 18px; height: 18px; font-size: 10px; }
+  .prematch-curiosities { font-size: 14px; }
+  .prematch-favorite, .prematch-stakes { font-size: 14px; }
+  .score-big { margin: 12px 0 6px; }
+  .score-big .crest, .score-big .crest-fallback { width: 60px; height: 60px; }
+  .score-big > div strong { font-size: 15px; }
+  .big-score { font-size: clamp(54px, 16vw, 72px); flex: none; }
+
+  /* Táticas e botões: alvos grandes de toque */
+  .tactics { grid-template-columns: 1fr; gap: 10px; margin-bottom: 14px; }
+  .tactic { padding: 13px 14px; min-height: 44px; }
+  .primary { min-height: 48px; padding: 12px 18px; }
+  .primary.big { min-height: 54px; padding: 14px; }
+  .ghost { min-height: 44px; padding: 10px 16px; }
+  .ghost.small { min-height: 44px; padding: 8px 12px; }
   .report-head .primary { width: 100%; }
-  .indicators span { min-width: 84px; flex: 1; }
-  .match-highlights { grid-template-columns: 1fr; }
-  .goals-list { grid-template-columns: 1fr; }
-  .goals-list div:last-child { text-align: left; }
+  .actions { gap: 10px; }
+  .actions .primary, .actions .ghost { flex: 1; }
+
+  /* Crônica e destaques compactos, sem desperdício vertical */
+  .match-narrative { padding: 12px 13px; margin: 12px 0; }
+  .match-narrative p { font-size: 15px; line-height: 1.6; }
+  .match-highlights { grid-template-columns: 1fr; gap: 10px; margin: 12px 0; }
+  .highlight-card { padding: 12px 10px; border-radius: 12px; }
+  .highlight-name { font-size: 20px; }
+  .highlight-value { font-size: 16px; }
+
+  /* Gols dos dois lados lado a lado, como no desktop */
+  .goals-list { gap: 10px; }
+  .goals-list p { font-size: 13px; line-height: 1.45; }
+
+  /* Estatísticas comparadas legíveis */
+  .stat-row { grid-template-columns: 38px 1fr 38px; gap: 8px; font-size: 14px; }
+  .stat-mid span { font-size: 12px; }
+  .timeline { font-size: 13px; line-height: 1.8; }
+  .timeline span { width: 38px; }
+
+  /* Tabela: cabe na tela escondendo GP/GC (o SG resume), sem espremer */
+  .table-wrap { margin: 0 -12px; padding: 0 12px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { min-width: 0; font-size: 13px; }
+  th, td { padding: 7px 4px; }
+  th:nth-child(8), td:nth-child(8), th:nth-child(9), td:nth-child(9) { display: none; }
+  td.club-cell { white-space: normal; line-height: 1.25; }
+  td.club-cell .crest, td.club-cell .crest-fallback { width: 20px; height: 20px; margin-right: 6px; }
+  .zone-legend { gap: 8px 12px; font-size: 12px; }
+
+  /* Artilharia, calendário, histórico */
+  .players li { gap: 7px; padding: 8px 0; font-size: 14px; }
+  .players small { display: block; }
+  .calendar li { gap: 8px; padding: 8px 6px; font-size: 14px; }
+  .cal-round { width: 32px; }
+  .history li { gap: 10px; flex-wrap: wrap; }
+  .summary { font-size: 13px; padding: 12px; overflow-wrap: anywhere; }
+  .final-line { font-size: 15px; }
+
+  .danger-zone { gap: 10px; }
+  .danger-zone .ghost { flex: 1; }
+  footer { font-size: 12px; padding-bottom: env(safe-area-inset-bottom); }
+  .signature-links a { padding: 10px 8px; display: inline-block; }
+}
+
+@media (max-width: 380px) {
+  .club-card strong { font-size: 14px; }
+  .score-big .crest, .score-big .crest-fallback { width: 50px; height: 50px; }
+  .big-score { font-size: clamp(48px, 15vw, 60px); }
+  .indicators strong { font-size: 14px; }
+  table { font-size: 12px; }
+  th, td { padding: 6px 3px; }
 }
 
 .signature-links { display: flex; justify-content: center; gap: 10px; margin-top: 4px; }
