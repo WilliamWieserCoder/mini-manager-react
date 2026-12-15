@@ -44,9 +44,23 @@ export function sortTable(table) {
     teamById[a.id].name.localeCompare(teamById[b.id].name));
 }
 
-// Tabela de 38 rodadas (ida e volta) pelo método do círculo.
-export function buildFixtures() {
+// Tabela de 38 rodadas (ida e volta) pelo método do círculo. Os clubes são
+// embaralhados antes, então cada temporada nova sorteia confrontos e ordem
+// diferentes — nada de Grêmio x Fluminense toda estreia. O embaralhamento
+// não quebra as garantias do método: todos contra todos ida e volta (190
+// confrontos únicos), 10 jogos por rodada, cada clube uma vez por rodada,
+// returno espelhado com mandos invertidos e equilíbrio de mandos (19 em
+// casa para cada um, no máximo 2 seguidos do mesmo lado).
+// shuffle=false reproduz a tabela fixa antiga, para temporadas salvas antes
+// do sorteio continuarem exatamente como estavam.
+export function buildFixtures(shuffle = true) {
   const ids = CLUBS.map((c) => c.id);
+  if (shuffle) {
+    for (let i = ids.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [ids[i], ids[j]] = [ids[j], ids[i]];
+    }
+  }
   const rounds = [];
   let ring = [...ids];
   for (let r = 0; r < 19; r++) {

@@ -11,7 +11,10 @@ import { preMatchInfo } from "./logic/pregame.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
 const HISTORY_KEY = "mini-manager-brasileirao-historico-v2";
-const FIXTURES = buildFixtures();
+// Tabela fixa das temporadas salvas antes do sorteio de confrontos: quem já
+// está no meio de uma carreira continua com a tabela que começou. Temporada
+// nova sorteia a sua em freshSeason e guarda no save.
+const LEGACY_FIXTURES = buildFixtures(false);
 
 function load(key, fallback) {
   try {
@@ -23,7 +26,7 @@ function load(key, fallback) {
 function freshSeason(clubId) {
   const club = teamById[clubId];
   return {
-    clubId, round: 0, table: emptyTable(), results: [],
+    clubId, round: 0, table: emptyTable(), results: [], fixtures: buildFixtures(),
     patrimonio: initialPatrimonio(club), morale: 65, fitness: 85, bonus: 0,
     tacticId: "equilibrio", phase: "preview", decisionDone: [], archived: false,
     lastDecision: null,
@@ -72,8 +75,9 @@ export default function App() {
   const myPosition = season ? sorted.findIndex((r) => r.id === season.clubId) + 1 : 0;
   const myRow = season ? season.table.find((r) => r.id === season.clubId) : null;
   const stats = useMemo(() => playerStats(season?.results ?? []), [season]);
+  const fixtures = season?.fixtures ?? LEGACY_FIXTURES;
   const nextFixture = season && season.round < 38
-    ? FIXTURES[season.round].find((m) => m.home === season.clubId || m.away === season.clubId)
+    ? fixtures[season.round].find((m) => m.home === season.clubId || m.away === season.clubId)
     : null;
   const lastMatch = season?.results.length
     ? season.results[season.results.length - 1].find((m) => m.home === season.clubId || m.away === season.clubId)
@@ -106,7 +110,7 @@ export default function App() {
     if (!season || finished) return;
     const tactic = TACTICS.find((t) => t.id === season.tacticId);
     const ctx = { clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale, fitness: season.fitness };
-    const matches = FIXTURES[season.round].map((m) => simulateMatch(m.home, m.away, ctx));
+    const matches = fixtures[season.round].map((m) => simulateMatch(m.home, m.away, ctx));
     let table = season.table;
     for (const m of matches) table = applyResult(table, m);
     const mine = matches.find((m) => m.home === season.clubId || m.away === season.clubId);
@@ -370,7 +374,7 @@ export default function App() {
         <section className="panel">
           <h2>Calendário — jogos do {club.name}</h2>
           <ol className="calendar">
-            {FIXTURES.map((matches, i) => {
+            {fixtures.map((matches, i) => {
               const fixture = matches.find((m) => m.home === season.clubId || m.away === season.clubId);
               const played = season.results[i]?.find((m) => m.home === season.clubId || m.away === season.clubId);
               const oppId = fixture.home === season.clubId ? fixture.away : fixture.home;
