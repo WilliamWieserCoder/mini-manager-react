@@ -550,6 +550,32 @@ function MatchReport({ match, clubId, round, position, points, history, continue
   // (sem o campo), deriva dos eventos de gol guardados. Null = sem
   // assistências no jogo (0 a 0 ou gols sem assistência).
   const assists = match.assistLeader !== undefined ? match.assistLeader : assistLeader(match.events);
+  // Expulsos de cada clube, para constar junto aos gols ao lado do placar
+  // (como nas súmulas). Deriva dos cartões salvos: vermelho direto ou por
+  // 2º amarelo; em saves antigos, dois amarelos do mesmo jogador sem
+  // vermelho registrado também contam como expulsão no minuto do segundo.
+  const expulsionsOf = (teamId) => {
+    const cards = (match.cards ?? []).filter((c) => c.teamId === teamId);
+    const result = cards
+      .filter((c) => c.type === "vermelho")
+      .map((c) => ({ minute: c.minute, name: c.player, secondYellow: !!c.secondYellow }));
+    const yellows = {};
+    for (const c of cards.filter((c) => c.type === "amarelo")) {
+      (yellows[c.player] ??= []).push(c.minute);
+    }
+    for (const [name, minutes] of Object.entries(yellows)) {
+      if (minutes.length >= 2 && !result.some((r) => r.name === name)) {
+        result.push({ minute: minutes.sort((a, b) => a - b)[1], name, secondYellow: true });
+      }
+    }
+    return result.sort((a, b) => a.minute - b.minute);
+  };
+  // Gols e expulsões do clube em ordem cronológica, para a súmula do placar.
+  const scorelineOf = (teamId) => [
+    ...match.events.filter((e) => e.teamId === teamId)
+      .map((e) => ({ minute: e.minute, kind: "gol", name: e.scorer, assist: e.assist })),
+    ...expulsionsOf(teamId).map((r) => ({ ...r, kind: "expulso" })),
+  ].sort((a, b) => a.minute - b.minute);
   const timeline = [
     ...match.events.map((e) => ({ minute: e.minute, text: `⚽ ${e.scorer} (${teamById[e.teamId].short})${e.assist ? ` — assistência de ${e.assist}` : ""}` })),
     ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})${c.secondYellow ? (c.type === "vermelho" ? " — expulso pelo 2º amarelo" : " — 2º amarelo") : ""}` })),
@@ -567,8 +593,10 @@ function MatchReport({ match, clubId, round, position, points, history, continue
         <div>
           <Crest club={home} size={92} /><strong>{home.name}</strong>
           <span className="score-goals m-only">
-            {match.events.filter((e) => e.teamId === match.home).map((e, i) => (
-              <span key={i}>⚽ {e.scorer} {e.minute}'</span>
+            {scorelineOf(match.home).map((e, i) => (
+              <span key={i} className={e.kind === "expulso" ? "expelled" : undefined}>
+                {e.kind === "gol" ? `⚽ ${e.name} ${e.minute}'` : `🟥 ${e.name} ${e.minute}'${e.secondYellow ? " (2º amarelo)" : ""}`}
+              </span>
             ))}
           </span>
         </div>
@@ -576,8 +604,10 @@ function MatchReport({ match, clubId, round, position, points, history, continue
         <div>
           <Crest club={away} size={92} /><strong>{away.name}</strong>
           <span className="score-goals m-only">
-            {match.events.filter((e) => e.teamId === match.away).map((e, i) => (
-              <span key={i}>⚽ {e.scorer} {e.minute}'</span>
+            {scorelineOf(match.away).map((e, i) => (
+              <span key={i} className={e.kind === "expulso" ? "expelled" : undefined}>
+                {e.kind === "gol" ? `⚽ ${e.name} ${e.minute}'` : `🟥 ${e.name} ${e.minute}'${e.secondYellow ? " (2º amarelo)" : ""}`}
+              </span>
             ))}
           </span>
         </div>
@@ -633,8 +663,17 @@ function MatchReport({ match, clubId, round, position, points, history, continue
         </div>
       </div>
       <div className="goals-list">
-        <div>{match.events.filter((e) => e.teamId === match.home).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
-        <div>{match.events.filter((e) => e.teamId === match.away).map((e, i) => <p key={i}>⚽ {e.scorer} {e.minute}'{e.assist ? ` (assist. ${e.assist})` : ""}</p>)}</div>
+        {[match.home, match.away].map((teamId) => (
+          <div key={teamId}>
+            {scorelineOf(teamId).map((e, i) => (
+              <p key={i} className={e.kind === "expulso" ? "expelled" : undefined}>
+                {e.kind === "gol"
+                  ? `⚽ ${e.name} ${e.minute}'${e.assist ? ` (assist. ${e.assist})` : ""}`
+                  : `🟥 ${e.name} ${e.minute}'${e.secondYellow ? " (expulso pelo 2º amarelo)" : " (expulso)"}`}
+              </p>
+            ))}
+          </div>
+        ))}
       </div>
       <div className="possession-labels m-only" aria-hidden="true">
         <strong>{match.stats.home.possession}%</strong><span>Posse de bola</span><strong>{match.stats.away.possession}%</strong>

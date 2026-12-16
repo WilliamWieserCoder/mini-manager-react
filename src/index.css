@@ -174,6 +174,7 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .goals-list { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .goals-list div:last-child { text-align: right; }
 .goals-list p { margin: 3px 0; font-size: 14px; }
+.goals-list p.expelled, .score-goals .expelled { color: #fca5a5; }
 .possession { display: flex; height: 12px; border-radius: 999px; overflow: hidden; margin: 14px 0; background: #334155; }
 .possession span { display: block; height: 100%; }
 .stats { display: flex; flex-direction: column; gap: 7px; }
