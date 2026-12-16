@@ -349,9 +349,21 @@ function chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, a
 // suspensão é pela expulsão, e a série anterior fica como estava). Amarelo
 // em jogo de vermelho direto conta normalmente. Saves antigos sem o campo
 // secondYellow: dois amarelos do mesmo jogador no mesmo jogo são lidos
-// como expulsão pelo 2º amarelo, igual à súmula. Retorna
-// { [clubId]: [{ name, reason }] } com os suspensos da próxima rodada.
+// como expulsão pelo 2º amarelo, igual à súmula. disciplineForNextRound
+// retorna { [clubId]: [{ name, reason }] } com os suspensos da próxima
+// rodada; disciplineStateForNextRound devolve também os amarelos
+// acumulados na série atual de cada jogador (para a aba Elenco mostrar
+// quem está pendurado):
+// { suspended, yellowSeries: { [clubId]: { [name]: n } } }.
 export function disciplineForNextRound(results = []) {
+  return computeDiscipline(results).suspended;
+}
+
+export function disciplineStateForNextRound(results = []) {
+  return computeDiscipline(results);
+}
+
+function computeDiscipline(results = []) {
   const yellowSeries = new Map(); // "clubId:nome" -> amarelos na série atual
   let pending = new Map(); // clubId -> Map(name -> reason), vale p/ próxima rodada
   for (const round of results ?? []) {
@@ -404,12 +416,20 @@ export function disciplineForNextRound(results = []) {
     }
     pending = next; // quem cumpriu na rodada que passou está liberado
   }
-  return Object.fromEntries(
+  const suspended = Object.fromEntries(
     [...pending].map(([clubId, names]) => [
       clubId,
       [...names].map(([name, reason]) => ({ name, reason })),
     ]),
   );
+  const series = {};
+  for (const [key, count] of yellowSeries) {
+    if (!count) continue;
+    const sep = key.indexOf(":");
+    const clubId = key.slice(0, sep);
+    (series[clubId] ??= {})[key.slice(sep + 1)] = count;
+  }
+  return { suspended, yellowSeries: series };
 }
 
 // Simula um jogo. Zebras frequentes: a diferença de força pesa pouco no xG,

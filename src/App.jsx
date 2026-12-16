@@ -6,7 +6,7 @@ import { Crest } from "./components/Crest";
 import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
-  disciplineForNextRound,
+  disciplineForNextRound, disciplineStateForNextRound,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
 import { preMatchInfo } from "./logic/pregame.js";
@@ -308,7 +308,7 @@ function playRound() {
       </header>
 
       <nav className="tabs" ref={tabsRef} aria-label="Seções do jogo">
-        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
+        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["elenco", "Elenco"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
           <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
         ))}
       </nav>
@@ -405,6 +405,13 @@ function playRound() {
         <section className="panel two-col">
           <PlayerList title="⚽ Artilharia" rows={stats.scorers} field="goals" suffix="gols" />
           <PlayerList title="🎯 Assistências" rows={stats.assists} field="assists" suffix="assist." />
+        </section>
+      )}
+
+      {tab === "elenco" && (
+        <section className="panel">
+          <h2>Elenco do {club.name}</h2>
+          <SquadList club={club} results={season.results} finished={finished} />
         </section>
       )}
 
@@ -724,6 +731,73 @@ function MatchReport({ match, clubId, round, position, points, history, continue
       </ul>
       {continueLabel && <button className="primary big" onClick={onContinue}>{continueLabel}</button>}
     </section>
+  );
+}
+
+// Elenco do clube escolhido, ordenado por posição, com a situação
+// disciplinar derivada dos cartões salvos: amarelos acumulados na série
+// atual (2 = pendurado, a um do 3º que suspende), suspenso para a próxima
+// rodada com o motivo, ou limpo. Gols e assistências da temporada ajudam a
+// conhecer o elenco. Sem campo novo no save — tudo derivado dos resultados.
+const SQUAD_GROUPS = [["GOL", "Goleiro"], ["DEF", "Defesa"], ["MEI", "Meio-campo"], ["ATA", "Ataque"]];
+
+function SquadList({ club, results, finished }) {
+  const { suspended, yellowSeries } = disciplineStateForNextRound(results);
+  const suspendedByName = new Map((suspended[club.id] ?? []).map((d) => [d.name, d.reason]));
+  const yellows = yellowSeries[club.id] ?? {};
+  const numbers = new Map(club.players.map((p) => [p.name, { goals: 0, assists: 0 }]));
+  for (const round of results) for (const m of round) for (const e of m.events ?? []) {
+    if (e.teamId !== club.id) continue;
+    if (numbers.has(e.scorer)) numbers.get(e.scorer).goals++;
+    if (e.assist && numbers.has(e.assist)) numbers.get(e.assist).assists++;
+  }
+  const pendurados = club.players.filter((p) => !suspendedByName.has(p.name) && (yellows[p.name] ?? 0) >= 2).length;
+  const suspensos = suspendedByName.size;
+  return (
+    <div className="squad">
+      <p className="hint squad-summary">
+        {suspensos || pendurados
+          ? `${suspensos ? `🟥 ${suspensos} suspenso${suspensos > 1 ? "s" : ""}` : ""}${suspensos && pendurados ? " · " : ""}${pendurados ? `🟨🟨 ${pendurados} pendurado${pendurados > 1 ? "s" : ""}` : ""} — 3 amarelos acumulados ou expulsão tiram o jogador da rodada seguinte.`
+          : "Ninguém pendurado ou suspenso. 🟨 3 amarelos acumulados ou expulsão tiram o jogador da rodada seguinte."}
+      </p>
+      {SQUAD_GROUPS.map(([pos, label]) => {
+        const group = club.players.filter((p) => p.pos === pos)
+          .sort((a, b) => b.weight - a.weight);
+        if (!group.length) return null;
+        return (
+          <div key={pos} className="squad-group">
+            <h3>{label}</h3>
+            <ul className="squad-list">
+              {group.map((p) => {
+                const reason = suspendedByName.get(p.name);
+                const series = yellows[p.name] ?? 0;
+                const n = numbers.get(p.name);
+                const state = reason ? "suspenso" : series >= 2 ? "pendurado" : series === 1 ? "amarelo" : "limpo";
+                return (
+                  <li key={p.name} className={`squad-row ${state}`}>
+                    <span className="squad-pos">{p.pos}</span>
+                    <span className="squad-name">{p.name}
+                      {(n.goals > 0 || n.assists > 0) && (
+                        <small>{n.goals > 0 ? `⚽ ${n.goals} gol${n.goals > 1 ? "s" : ""}` : ""}{n.goals > 0 && n.assists > 0 ? " · " : ""}{n.assists > 0 ? `🎯 ${n.assists} assist.` : ""}</small>
+                      )}
+                    </span>
+                    <span className={`squad-badge ${state}`}>
+                      {reason
+                        ? `🟥 ${finished ? "Suspenso ao fim da temporada" : "Suspenso na próxima rodada"} (${reason})${series ? ` · volta com ${series} amarelo${series > 1 ? "s" : ""}` : ""}`
+                        : series >= 2
+                          ? `🟨🟨 ${series} amarelos — pendurado`
+                          : series === 1
+                            ? "🟨 1 amarelo"
+                            : "Limpo"}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
