@@ -194,6 +194,7 @@ function playRound() {
   function decide(option) {
     const round = season.round;
     setSeason({ ...option.apply(season), phase: "report", decisionDone: [...season.decisionDone, round], lastDecision: option.label });
+    setTab("jogo");
   }
 
   function restart() {
@@ -307,6 +308,29 @@ function playRound() {
         </div>
       </header>
 
+      {/* Decisão de bastidores pendente mora no topo, com destaque: logo
+          abaixo do cabeçalho/indicadores e antes do menu de abas, no mobile
+          e no PC — nada de caçar a pausa lá embaixo, depois do relatório. */}
+      {season.phase === "decision" && DECISIONS[season.round] && (
+        <section className="panel decision" style={{ "--club": club.color }} aria-label={`Decisão de bastidores: ${DECISIONS[season.round].title}`}>
+          <p className="decision-eyebrow">⏸️ Pausa no campeonato · decisão pendente</p>
+          <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
+          <p>{DECISIONS[season.round].text}</p>
+          <div className="tactics decision-options">
+            {DECISIONS[season.round].options.map((o) => {
+              const semCaixa = (o.cost ?? 0) > season.patrimonio;
+              return (
+                <button key={o.label} className="tactic" disabled={semCaixa} onClick={() => decide(o)}>
+                  <strong>{o.label}</strong>
+                  <span>{o.desc}{semCaixa ? ` Sem patrimônio suficiente (você tem ${money(season.patrimonio)}).` : ""}</span>
+                </button>
+              );
+            })}
+          </div>
+          <p className="hint">Escolha um caminho para seguir o campeonato — o relatório da rodada {season.round} está logo abaixo, na aba Meu jogo.</p>
+        </section>
+      )}
+
       <nav className="tabs" ref={tabsRef} aria-label="Seções do jogo">
         {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["elenco", "Elenco"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
           <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
@@ -336,21 +360,8 @@ function playRound() {
           )}
 
           {season.phase === "decision" && lastMatch && (
-            <>
-              <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} history={clubHistory(season.results.slice(0, -1), season.clubId)}
-                continueLabel={null} onContinue={null} />
-              <section className="panel decision">
-                <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
-                <p>{DECISIONS[season.round].text}</p>
-                <div className="tactics">
-                  {DECISIONS[season.round].options.map((o) => (
-                    <button key={o.label} className="tactic" onClick={() => decide(o)}>
-                      <strong>{o.label}</strong><span>{o.desc}</span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            </>
+            <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} history={clubHistory(season.results.slice(0, -1), season.clubId)}
+              continueLabel={null} onContinue={null} />
           )}
 
           {season.phase === "report" && lastMatch && (

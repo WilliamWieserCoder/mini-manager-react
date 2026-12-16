@@ -11,21 +11,36 @@ export const TACTICS = [
   { id: "base", name: "Base e ousadia", desc: "Molecada da base em campo e titulares descansando: fôlego +10 e economia de patrimônio, mas o time reserva é mais fraco e pode sofrer.", attack: -0.14, defense: -0.18, fitness: 5, morale: 2, cost: -0.6 },
 ];
 
+// Pausas de bastidores (após as rodadas 10, 20 e 29): seis caminhos por
+// pausa, com custo-benefício distinto — força permanente custa patrimônio ou
+// fôlego, moral e recuperação são ganhos de curto prazo, e guardar/vender
+// enche o patrimônio cobrando no campo. Nenhuma opção ganha em tudo: a
+// escolha certa depende do momento (patrimônio, moral e fôlego atuais).
+// `cost` é o patrimônio exigido; opção sem caixa fica indisponível na tela.
 export const DECISIONS = {
-  10: { title: "Janela de transferências", text: "A diretoria pergunta como usar o patrimônio na janela.", options: [
-    { label: "Contratar um reforço de peso", desc: "−R$ 18 mi de patrimônio, força do elenco +3, moral +6.", apply: (s) => ({ ...s, patrimonio: s.patrimonio - 18, bonus: s.bonus + 3, morale: clamp(s.morale + 6) }) },
-    { label: "Segurar o patrimônio", desc: "+R$ 6 mi de economia, moral −3.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 6, morale: clamp(s.morale - 3) }) },
-    { label: "Apostar na base", desc: "Moral +8, fôlego +8, força +1.", apply: (s) => ({ ...s, morale: clamp(s.morale + 8), fitness: clamp(s.fitness + 8), bonus: s.bonus + 1 }) },
+  10: { title: "Janela de transferências", text: "A janela abriu e a diretoria pergunta: como usar o patrimônio para o restante do campeonato?", options: [
+    { label: "Contratar um reforço de peso", desc: "Nome que chega para decidir: −R$ 18 mi de patrimônio, força do elenco +3, moral +4.", cost: 18, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 18, bonus: s.bonus + 3, morale: clamp(s.morale + 4) }) },
+    { label: "Reforço pontual", desc: "Um titular para a posição mais carente: −R$ 9 mi, força +2, moral +2, fôlego −3 na adaptação.", cost: 9, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 9, bonus: s.bonus + 2, morale: clamp(s.morale + 2), fitness: clamp(s.fitness - 3) }) },
+    { label: "Aposta promissora", desc: "Jovem de clube menor, barato e com fome: −R$ 4 mi, força +1, moral +1.", cost: 4, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 4, bonus: s.bonus + 1, morale: clamp(s.morale + 1) }) },
+    { label: "Apostar na base", desc: "Promover a molecada e dar minutos: moral +8, fôlego +8, sem gastar nada.", apply: (s) => ({ ...s, morale: clamp(s.morale + 8), fitness: clamp(s.fitness + 8) }) },
+    { label: "Investir em recuperação", desc: "Fisiologia, nutrição e departamento médico de ponta: −R$ 6 mi, fôlego +14, moral +3.", cost: 6, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 6, fitness: clamp(s.fitness + 14), morale: clamp(s.morale + 3) }) },
+    { label: "Segurar o patrimônio", desc: "Nada de gastar agora: +R$ 6 mi de economia, mas a torcida e o elenco cobram (moral −3).", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 6, morale: clamp(s.morale - 3) }) },
   ]},
-  20: { title: "Virada do returno", text: "Começa o returno. Qual é o plano para a segunda metade?", options: [
-    { label: "Semana de treino intensivo", desc: "Fôlego −10, força +2, moral +4.", apply: (s) => ({ ...s, fitness: clamp(s.fitness - 10), bonus: s.bonus + 2, morale: clamp(s.morale + 4) }) },
-    { label: "Descanso e recuperação", desc: "Fôlego +14, moral +2.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 14), morale: clamp(s.morale + 2) }) },
-    { label: "Bicho dobrado", desc: "−R$ 5 mi de patrimônio, moral +10.", apply: (s) => ({ ...s, patrimonio: s.patrimonio - 5, morale: clamp(s.morale + 10) }) },
+  20: { title: "Virada do returno", text: "Começa o returno. Qual é o plano para a segunda metade do campeonato?", options: [
+    { label: "Semana de treino intensivo", desc: "Período integral de trabalho tático: força +2, moral +2, fôlego −12.", apply: (s) => ({ ...s, bonus: s.bonus + 2, morale: clamp(s.morale + 2), fitness: clamp(s.fitness - 12) }) },
+    { label: "Reforço por empréstimo", desc: "Jogador experiente só para o returno: −R$ 9 mi, força +2, moral +2.", cost: 9, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 9, bonus: s.bonus + 2, morale: clamp(s.morale + 2) }) },
+    { label: "Descanso e recuperação", desc: "Semana leve para recarregar as baterias: fôlego +14, moral +2.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 14), morale: clamp(s.morale + 2) }) },
+    { label: "Bicho dobrado", desc: "Premiação extra por vitória no returno: −R$ 5 mi, moral +10.", cost: 5, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 5, morale: clamp(s.morale + 10) }) },
+    { label: "Ação com a torcida", desc: "Campanha de sócios e estádio cheio: +R$ 5 mi, moral +5, fôlego −6 com os compromissos.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 5, morale: clamp(s.morale + 5), fitness: clamp(s.fitness - 6) }) },
+    { label: "Vender um reserva excedente", desc: "Enxugar o elenco e fazer caixa: +R$ 8 mi, força −1, moral −4.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 8, bonus: s.bonus - 1, morale: clamp(s.morale - 4) }) },
   ]},
-  29: { title: "Reta final", text: "Dez rodadas para o fim. Como encarar a reta final?", options: [
-    { label: "Tudo ou nada", desc: "Força +3, fôlego −12, moral +6.", apply: (s) => ({ ...s, bonus: s.bonus + 3, fitness: clamp(s.fitness - 12), morale: clamp(s.morale + 6) }) },
-    { label: "Gestão de elenco", desc: "Fôlego +12, moral +3.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 12), morale: clamp(s.morale + 3) }) },
-    { label: "Vender um titular", desc: "+R$ 22 mi de patrimônio, força −2, moral −6.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 22, bonus: s.bonus - 2, morale: clamp(s.morale - 6) }) },
+  29: { title: "Reta final", text: "Nove rodadas para o fim. Como encarar a reta final do campeonato?", options: [
+    { label: "Tudo ou nada", desc: "Força máxima no campo, custe o que custar: força +3, moral +4, fôlego −18.", apply: (s) => ({ ...s, bonus: s.bonus + 3, morale: clamp(s.morale + 4), fitness: clamp(s.fitness - 18) }) },
+    { label: "Contratação de impacto", desc: "Último reforço para decidir a reta final: −R$ 14 mi, força +3, moral +5.", cost: 14, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 14, bonus: s.bonus + 3, morale: clamp(s.morale + 5) }) },
+    { label: "Bicho pela classificação", desc: "Premiação amarrada na vaga: −R$ 6 mi, moral +11.", cost: 6, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 6, morale: clamp(s.morale + 11) }) },
+    { label: "Gestão de elenco", desc: "Rodízio e recuperação para chegar inteiro: fôlego +12, moral +3.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 12), morale: clamp(s.morale + 3) }) },
+    { label: "Mobilizar a torcida", desc: "Ingresso popular e mosaico na reta final: +R$ 6 mi, moral +4, fôlego −5.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 6, morale: clamp(s.morale + 4), fitness: clamp(s.fitness - 5) }) },
+    { label: "Vender um titular", desc: "Proposta irrecusável do exterior: +R$ 22 mi, força −2, moral −6.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 22, bonus: s.bonus - 2, morale: clamp(s.morale - 6) }) },
   ]},
 };
 

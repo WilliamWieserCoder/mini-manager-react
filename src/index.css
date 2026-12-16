@@ -118,6 +118,24 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .tactic span { color: #94a3b8; font-size: 14px; line-height: 1.45; }
 .tactic:hover { border-color: var(--theme-accent); }
 .tactic.active { border-color: var(--theme-accent); background: color-mix(in srgb, var(--theme-accent) 24%, transparent); }
+.tactic:disabled { opacity: .45; cursor: not-allowed; }
+.tactic:disabled:hover { border-color: #334155; }
+
+/* Decisão de bastidores: pausa no campeonato em posição nobre, logo abaixo
+   do cabeçalho/indicadores, com destaque nas cores do clube. */
+.panel.decision {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--theme-accent) 22%, rgba(30, 41, 59, .95)), color-mix(in srgb, var(--theme-2) 18%, rgba(30, 41, 59, .95)));
+  border: 2px solid var(--theme-accent);
+  box-shadow: 0 14px 36px rgba(0,0,0,.4), inset 0 0 0 1px color-mix(in srgb, var(--theme-accent) 35%, transparent);
+}
+.decision-eyebrow {
+  display: inline-block; margin: 0 0 8px; padding: 4px 12px; border-radius: 999px;
+  background: var(--theme-accent); color: var(--theme-accent-ink);
+  font-size: 12.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .07em;
+}
+.panel.decision h2 { margin-top: 0; }
+.decision-options { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 14px; }
+.panel.decision .hint { margin-bottom: 0; }
 
 .primary {
   background: var(--theme-accent); color: var(--theme-accent-ink); border: 0; border-radius: 10px;
@@ -314,15 +332,23 @@ img { max-width: 100%; }
   .panel { padding: 16px; margin-bottom: 14px; }
   .panel.two-col { grid-template-columns: 1fr; gap: 20px; }
 
-  /* Ordem da página: cabeçalho/indicadores, menu de abas no topo, conteúdo
-     da aba logo abaixo, apagar, rodapé. */
+  /* Ordem da página: cabeçalho/indicadores, decisão de bastidores pendente
+     (quando houver, com destaque), menu de abas no topo, conteúdo da aba
+     logo abaixo, apagar, rodapé. */
   .app-main .faixa { order: 0; }
   .app-main .mobile-head { order: 1; }
   .app-main .topbar { display: none; }
-  .app-main .tabs { order: 2; }
-  .app-main > .panel, .app-main > section.panel { order: 3; }
-  .app-main .danger-zone { order: 4; }
-  .app-main footer { order: 5; }
+  .app-main > .panel.decision { order: 2; }
+  .app-main .tabs { order: 3; }
+  .app-main > .panel, .app-main > section.panel { order: 4; }
+  .app-main .danger-zone { order: 5; }
+  .app-main footer { order: 6; }
+  .panel.decision {
+    border: 2px solid var(--theme-accent); border-radius: 20px;
+    background: linear-gradient(160deg, color-mix(in srgb, var(--theme-accent) 26%, rgba(6, 18, 31, .94)), color-mix(in srgb, var(--theme-2) 20%, rgba(6, 18, 31, .94)));
+  }
+  .decision-options { grid-template-columns: 1fr; }
+  .decision-options .tactic:disabled { opacity: .5; }
 
   /* Título, subtítulo, progresso, salvamento e stats 3x2 */
   .mobile-head { display: block; margin-bottom: 14px; }
