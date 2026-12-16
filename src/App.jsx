@@ -552,7 +552,7 @@ function MatchReport({ match, clubId, round, position, points, history, continue
   const assists = match.assistLeader !== undefined ? match.assistLeader : assistLeader(match.events);
   const timeline = [
     ...match.events.map((e) => ({ minute: e.minute, text: `⚽ ${e.scorer} (${teamById[e.teamId].short})${e.assist ? ` — assistência de ${e.assist}` : ""}` })),
-    ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})` })),
+    ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})${c.secondYellow ? (c.type === "vermelho" ? " — expulso pelo 2º amarelo" : " — 2º amarelo") : ""}` })),
     ...match.subs.map((s) => ({ minute: s.minute, text: `🔁 Substituição no ${teamById[s.teamId].name}: entra ${s.player}` })),
   ].sort((a, b) => a.minute - b.minute);
 

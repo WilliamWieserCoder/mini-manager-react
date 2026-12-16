@@ -409,13 +409,19 @@ export function matchNarrative(match, context = {}) {
   if (reds.length > 0) {
     const r = reds[0];
     const rTeam = teamById[r.teamId];
-    notes.push(pick([
+    // Expulsão entra na frente das outras observações: é lance que muda o
+    // jogo, não pode ficar fora da crônica. Segundo amarelo é nomeado.
+    notes.unshift(pick(r.secondYellow ? [
+      `o jogo ainda teve expulsão: ${r.player}, ${doClub(rTeam)}, levou o segundo amarelo aos ${r.minute}' e deixou o time com um a menos`,
+      `${r.player} (${rTeam.short}) já tinha amarelo, fez outra falta para cartão aos ${r.minute} minutos e foi para o chuveiro mais cedo`,
+      `para apimentar, ${r.player} acabou expulso pelo segundo amarelo aos ${r.minute}' e ${art(rTeam)} ${rTeam.name} precisou se virar com dez em campo`,
+    ] : [
       `o jogo ainda teve expulsão: ${r.player}, ${doClub(rTeam)}, viu o cartão vermelho aos ${r.minute}' e deixou o time com um a menos`,
       `${r.player} (${rTeam.short}) foi para o chuveiro mais cedo, expulso aos ${r.minute} minutos`,
       `para apimentar, ${r.player} acabou expulso aos ${r.minute}' e ${art(rTeam)} ${rTeam.name} precisou se virar com dez em campo`,
     ]));
     if (reds.length > 1) {
-      notes.push(`e não foi a única: foram ${plural(reds.length, "expulsão", "expulsões")} no total`);
+      notes.splice(1, 0, `e não foi a única: foram ${plural(reds.length, "expulsão", "expulsões")} no total`);
     }
   }
   if (notes.length) {

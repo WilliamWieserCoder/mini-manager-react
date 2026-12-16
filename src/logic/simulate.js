@@ -90,18 +90,71 @@ function pickWeighted(players, exclude) {
   return pool[pool.length - 1];
 }
 
-function matchEvents(club, goals) {
+// Eventos de gol respeitando as expulsões: quem já foi expulso (segundo
+// amarelo ou vermelho direto) não marca nem assiste depois de sair. Quem
+// é expulso mais tarde pode ter participado antes, normalmente.
+function matchEvents(club, goals, expelledAt = new Map()) {
   const events = [];
   const minutes = new Set();
   for (let i = 0; i < goals; i++) {
     let minute = ri(2, 90);
     while (minutes.has(minute)) minute = ri(2, 90);
     minutes.add(minute);
-    const scorer = pickWeighted(club.players);
-    const assist = Math.random() < 0.72 ? pickWeighted(club.players, scorer.name).name : null;
+    const eligible = club.players.filter((p) => !(expelledAt.get(p.name) <= minute));
+    const scorer = pickWeighted(eligible.length ? eligible : club.players);
+    const assistPool = eligible.filter((p) => p.name !== scorer.name);
+    const assist = Math.random() < 0.72 && assistPool.length ? pickWeighted(assistPool).name : null;
     events.push({ minute, scorer: scorer.name, assist, teamId: club.id });
   }
   return events.sort((a, b) => a.minute - b.minute);
+}
+
+// Cartões gerados em ordem cronológica, com memória: o segundo amarelo do
+// mesmo jogador vira expulsão (registrado como amarelo + vermelho no mesmo
+// minuto, marcados com secondYellow), e jogador expulso não recebe mais
+// cartão. A propensão segue a posição — zagueiro e volante apanham mais,
+// atacante menos, goleiro raramente (mas pode, inclusive ser expulso).
+// Quem já tem amarelo joga mais cauteloso (e corre risco de sair), então
+// o segundo amarelo acontece, mas sem virar rotina.
+const CARD_PROPENSITY = { GOL: 0.12, DEF: 1.15, MEI: 1.0, ATA: 0.55 };
+function yellowCount() {
+  const roll = Math.random();
+  return roll < 0.08 ? 0 : roll < 0.3 ? 1 : roll < 0.62 ? 2 : roll < 0.85 ? 3 : roll < 0.96 ? 4 : 5;
+}
+function matchCards(club) {
+  const planned = [];
+  for (let i = 0, n = yellowCount(); i < n; i++) planned.push({ minute: ri(5, 90), type: "amarelo" });
+  if (Math.random() < 0.04) planned.push({ minute: ri(15, 90), type: "vermelho" });
+  planned.sort((a, b) => a.minute - b.minute);
+
+  const cards = [];
+  const yellowed = new Set();
+  const expelledAt = new Map();
+  const pickCardPlayer = () => {
+    const pool = club.players.filter((p) => !expelledAt.has(p.name));
+    const weightOf = (p) => CARD_PROPENSITY[p.pos] * (yellowed.has(p.name) ? 0.22 : 1);
+    const total = pool.reduce((s, p) => s + weightOf(p), 0);
+    let roll = Math.random() * total;
+    for (const p of pool) { roll -= weightOf(p); if (roll <= 0) return p; }
+    return pool[pool.length - 1];
+  };
+
+  for (const plan of planned) {
+    const player = pickCardPlayer();
+    if (!player) break;
+    if (plan.type === "amarelo" && yellowed.has(player.name)) {
+      // Segundo amarelo = expulsão: os dois cartões aparecem na linha do
+      // tempo, e o jogador sai de campo neste minuto.
+      cards.push({ minute: plan.minute, player: player.name, teamId: club.id, type: "amarelo", secondYellow: true });
+      cards.push({ minute: plan.minute, player: player.name, teamId: club.id, type: "vermelho", secondYellow: true });
+      expelledAt.set(player.name, plan.minute);
+    } else {
+      cards.push({ minute: plan.minute, player: player.name, teamId: club.id, type: plan.type });
+      if (plan.type === "amarelo") yellowed.add(player.name);
+      else expelledAt.set(player.name, plan.minute);
+    }
+  }
+  return { cards, expelledAt };
 }
 
 // Líder de assistências da partida, derivado dos eventos de gol. Retorna
@@ -192,7 +245,10 @@ function chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, a
   const cardPenalty = new Map();
   for (const card of cards) {
     const key = keyOf(card.teamId, card.player);
-    cardPenalty.set(key, (cardPenalty.get(key) ?? 0) + (card.type === "vermelho" ? 1.15 : 0.24));
+    // Expulsão por segundo amarelo já soma os dois amarelos; o vermelho
+    // entra com peso menor para o total ficar parecido com o direto.
+    const penalty = card.type === "vermelho" ? (card.secondYellow ? 0.67 : 1.15) : 0.24;
+    cardPenalty.set(key, (cardPenalty.get(key) ?? 0) + penalty);
   }
 
   let best = null;
@@ -293,8 +349,21 @@ export function simulateMatch(homeId, awayId, userCtx) {
   const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 + (userCtx.fitness - 70) / 15 : 0);
   const hStr = home.strength + bonusOf(homeId) + rand(-7, 7);
   const aStr = away.strength + bonusOf(awayId) + rand(-7, 7);
-  const homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.036 + ht.attack - at.defense));
-  const awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense));
+  let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.036 + ht.attack - at.defense));
+  let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense));
+
+  // Cartões primeiro, porque a expulsão muda o jogo: com um a menos pelo
+  // resto da partida, o time cria menos e o adversário cria mais, em
+  // proporção ao tempo restante. Vale igual para vermelho direto e para
+  // expulsão por segundo amarelo.
+  const homeCards = matchCards(home);
+  const awayCards = matchCards(away);
+  const disadvantage = (expelledAt) =>
+    [...expelledAt.values()].reduce((s, minute) => s + (90 - minute) / 90, 0);
+  const homeDown = disadvantage(homeCards.expelledAt);
+  const awayDown = disadvantage(awayCards.expelledAt);
+  homeXg = Math.max(0.15, homeXg * (1 - 0.35 * homeDown) * (1 + 0.22 * awayDown));
+  awayXg = Math.max(0.12, awayXg * (1 - 0.35 * awayDown) * (1 + 0.22 * homeDown));
   const homeGoals = poisson(homeXg), awayGoals = poisson(awayXg);
 
   const statsFor = (xg, goals) => {
@@ -308,7 +377,7 @@ export function simulateMatch(homeId, awayId, userCtx) {
       passAcc: ri(72, 91), finalThird: Math.round(passes * rand(0.18, 0.34)),
       duels: ri(38, 68), saves: 0,
       tackles: ri(10, 26), interceptions: ri(6, 18), clearances: ri(12, 34),
-      fouls: ri(8, 20), yellows: ri(0, 5), reds: Math.random() < 0.08 ? 1 : 0,
+      fouls: ri(8, 20), yellows: 0, reds: 0,
       touchesBox: Math.round(shots * rand(1.4, 2.6)),
     };
   };
@@ -318,26 +387,56 @@ export function simulateMatch(homeId, awayId, userCtx) {
   // goleiro agarrou. É daqui que sai o "goleiro que mais agarrou".
   hs.saves = Math.max(0, as.onTarget - awayGoals);
   as.saves = Math.max(0, hs.onTarget - homeGoals);
-  const possessionHome = clamp(50 + (hStr - aStr) * 0.7 + rand(-9, 9), 28, 72);
+  // Posse também sente o um a menos.
+  const possessionHome = clamp(50 + (hStr - aStr) * 0.7 + rand(-9, 9) + (awayDown - homeDown) * 7, 28, 72);
   hs.possession = possessionHome; as.possession = 100 - possessionHome;
 
-  const events = [...matchEvents(home, homeGoals), ...matchEvents(away, awayGoals)]
-    .sort((a, b) => a.minute - b.minute);
-  const cards = [];
-  for (const [club, st] of [[home, hs], [away, as]]) {
-    for (let i = 0; i < st.yellows; i++) cards.push({ minute: ri(5, 90), player: pickWeighted(club.players).name, teamId: club.id, type: "amarelo" });
-    if (st.reds) cards.push({ minute: ri(30, 90), player: pickWeighted(club.players).name, teamId: club.id, type: "vermelho" });
+  const cards = [...homeCards.cards, ...awayCards.cards].sort((a, b) => a.minute - b.minute);
+  // Estatísticas de cartões derivadas dos cartões reais da partida —
+  // segundo amarelo conta como amarelo e como expulsão.
+  for (const [st, teamCards] of [[hs, homeCards.cards], [as, awayCards.cards]]) {
+    st.yellows = teamCards.filter((c) => c.type === "amarelo").length;
+    st.reds = teamCards.filter((c) => c.type === "vermelho").length;
+    st.fouls = Math.max(st.fouls, st.yellows + st.reds);
   }
-  cards.sort((a, b) => a.minute - b.minute);
-  const subs = [home, away].flatMap((club) =>
-    [ri(55, 70), ri(70, 85)].map((minute) => ({ minute, player: pickWeighted(club.players).name, teamId: club.id })));
+
+  const events = [
+    ...matchEvents(home, homeGoals, homeCards.expelledAt),
+    ...matchEvents(away, awayGoals, awayCards.expelledAt),
+  ].sort((a, b) => a.minute - b.minute);
+
+  // Substituição: quem entra não pode ser jogador já expulso, nem alguém
+  // que já apareceu no jogo (cartão, gol ou assistência) antes de entrar,
+  // nem o mesmo nome entrando duas vezes.
+  const subs = [[home, homeCards], [away, awayCards]].flatMap(([club, teamCards]) => {
+    const entered = new Set();
+    return [ri(55, 70), ri(70, 85)].map((minute) => {
+      const appeared = new Set([
+        ...teamCards.cards.filter((c) => c.minute <= minute).map((c) => c.player),
+        ...events.filter((e) => e.teamId === club.id && e.minute <= minute)
+          .flatMap((e) => [e.scorer, e.assist].filter(Boolean)),
+      ]);
+      const pool = club.players.filter((p) =>
+        !entered.has(p.name) && !appeared.has(p.name) && !(teamCards.expelledAt.get(p.name) <= minute));
+      const fallback = club.players.filter((p) => !entered.has(p.name) && !teamCards.expelledAt.has(p.name));
+      const player = pickWeighted(pool.length ? pool : fallback.length ? fallback : club.players);
+      entered.add(player.name);
+      return { minute, player: player.name, teamId: club.id };
+    });
+  });
   const bestPlayer = chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, as);
 
   // Goleiro que mais agarrou na partida (nome real do elenco, posição GOL).
-  const keeperOf = (club) => club.players.find((p) => p.pos === "GOL")?.name ?? `Goleiro do ${club.name}`;
+  // Se o titular foi expulso, quem fecha o jogo é o reserva — o destaque
+  // não credita as defesas da partida inteira a quem saiu mais cedo.
+  const keeperOf = (club, expelledAt) => {
+    const starter = club.players.find((p) => p.pos === "GOL");
+    if (starter && expelledAt.has(starter.name)) return `Goleiro reserva do ${club.name}`;
+    return starter?.name ?? `Goleiro do ${club.name}`;
+  };
   const keepers = [
-    { name: keeperOf(home), teamId: home.id, saves: hs.saves },
-    { name: keeperOf(away), teamId: away.id, saves: as.saves },
+    { name: keeperOf(home, homeCards.expelledAt), teamId: home.id, saves: hs.saves },
+    { name: keeperOf(away, awayCards.expelledAt), teamId: away.id, saves: as.saves },
   ].sort((a, b) => b.saves - a.saves);
   const goalkeeper = { ...keepers[0], otherSaves: keepers[1].saves, tied: keepers[0].saves === keepers[1].saves };
 
