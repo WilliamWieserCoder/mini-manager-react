@@ -650,11 +650,19 @@ img { max-width: 100%; }
   .score-big .crest, .score-big .crest-fallback { width: 64px; height: 64px; }
   .big-score { font-size: 44px; padding-top: 12px; }
   .score-big .score-goals { font-size: 12.5px; }
-  /* Tabela: esconde E e D (como o original) e cabe sem rolagem */
-  table { font-size: 12.5px; }
-  th, td { padding: 7px 3px; }
-  th:nth-child(6), td:nth-child(6), th:nth-child(7), td:nth-child(7) { display: none; }
-  td.club-cell .crest, td.club-cell .crest-fallback { margin-right: 6px; }
+  /* Tabela estreita: V, E e D sempre visíveis; quem sai são GP/GC
+     (o SG resume o saldo) para caber sem rolagem horizontal. */
+  table { font-size: 12.5px; table-layout: fixed; }
+  th, td { padding: 7px 2px; }
+  th.col-gp, td.col-gp, th.col-gc, td.col-gc { display: none; }
+  th:nth-child(1), td:nth-child(1) { width: 8%; }
+  th:nth-child(2), td:nth-child(2) { width: 35%; }
+  th:nth-child(3), td:nth-child(3) { width: 11%; }
+  th:nth-child(4), td:nth-child(4), th:nth-child(5), td:nth-child(5),
+  th:nth-child(6), td:nth-child(6), th:nth-child(7), td:nth-child(7) { width: 9%; }
+  th:nth-child(10), td:nth-child(10) { width: 10%; }
+  td.club-cell { overflow-wrap: anywhere; }
+  td.club-cell .crest, td.club-cell .crest-fallback { width: 20px; height: 20px; margin-right: 5px; }
 }
 
 .signature-links { display: flex; justify-content: center; gap: 10px; margin-top: 4px; }

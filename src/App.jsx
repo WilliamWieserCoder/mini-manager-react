@@ -86,6 +86,11 @@ export default function App() {
     ? season.results[season.results.length - 1].find((m) => m.home === season.clubId || m.away === season.clubId)
     : null;
   const finished = season?.round >= 38;
+  // Pausa de bastidores aguardando: a rodada já foi jogada e o resultado
+  // aparece primeiro; a decisão só entra quando ele continua do relatório.
+  const pendingDecision = season && !finished && DECISIONS[season.round]
+    && !(season.decisionDone ?? []).includes(season.round)
+    ? DECISIONS[season.round] : null;
 
   // No mobile, cada troca de tela volta ao topo sozinha, como se a página
   // atualizasse: escolher clube, confirmar a rodada e ver o relatório,
@@ -140,7 +145,7 @@ function clubHistory(results, clubId) {
 }
 
 function playRound() {
-    if (!season || finished) return;
+    if (!season || finished || pendingDecision) return;
     const tactic = TACTICS.find((t) => t.id === season.tacticId);
     const discipline = disciplineForNextRound(season.results);
     const unavailable = Object.fromEntries(
@@ -169,7 +174,9 @@ function playRound() {
       patrimonio: Math.max(0, Number((season.patrimonio + revenue - 1.6).toFixed(1))),
       morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
       fitness: clamp(season.fitness + tactic.fitness + 5),
-      phase: round >= 38 ? "final" : DECISIONS[round] && !season.decisionDone.includes(round) ? "decision" : "report",
+      // Primeiro o resultado: mesmo nas rodadas de pausa (10/20/29), o
+      // relatório aparece normalmente; a decisão vem ao continuar dele.
+      phase: round >= 38 ? "final" : "report",
       lastDecision: null,
     };
     setSeason(next);
@@ -193,7 +200,7 @@ function playRound() {
 
   function decide(option) {
     const round = season.round;
-    setSeason({ ...option.apply(season), phase: "report", decisionDone: [...season.decisionDone, round], lastDecision: option.label });
+    setSeason({ ...option.apply(season), phase: "preview", decisionDone: [...(season.decisionDone ?? []), round], lastDecision: option.label });
     setTab("jogo");
   }
 
@@ -308,10 +315,10 @@ function playRound() {
         </div>
       </header>
 
-      {/* Decisão de bastidores pendente mora no topo, com destaque: logo
-          abaixo do cabeçalho/indicadores e antes do menu de abas, no mobile
-          e no PC — nada de caçar a pausa lá embaixo, depois do relatório. */}
-      {season.phase === "decision" && DECISIONS[season.round] && (
+      {/* Depois de ver o resultado e continuar do relatório, a decisão de
+          bastidores mora no topo, com destaque: logo abaixo do
+          cabeçalho/indicadores e antes do menu de abas, no mobile e no PC. */}
+      {(season.phase === "decision" || (season.phase === "preview" && pendingDecision)) && DECISIONS[season.round] && (
         <section className="panel decision" style={{ "--club": club.color }} aria-label={`Decisão de bastidores: ${DECISIONS[season.round].title}`}>
           <p className="decision-eyebrow">⏸️ Pausa no campeonato · decisão pendente</p>
           <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
@@ -327,7 +334,8 @@ function playRound() {
               );
             })}
           </div>
-          <p className="hint">Escolha um caminho para seguir o campeonato — o relatório da rodada {season.round} está logo abaixo, na aba Meu jogo.</p>
+          {lastMatch && <p className="hint">Rodada {season.round} encerrada: <ScoreLine match={lastMatch} compact /></p>}
+          <p className="hint">Escolha um caminho para seguir o campeonato — não dá para jogar a próxima rodada sem decidir.</p>
         </section>
       )}
 
@@ -342,6 +350,7 @@ function playRound() {
           {season.phase === "preview" && nextFixture && (
             <section className="panel">
               <h2>Rodada {season.round + 1}: próximo jogo</h2>
+              {season.lastDecision && <p className="hint">Decisão de bastidores: {season.lastDecision}.</p>}
               <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineForNextRound(season.results)} />
               <h3>Escolha a tática</h3>
               <div className="tactics">
@@ -367,8 +376,8 @@ function playRound() {
           {season.phase === "report" && lastMatch && (
             <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} history={clubHistory(season.results.slice(0, -1), season.clubId)}
               note={season.lastDecision ? `Decisão de bastidores: ${season.lastDecision}.` : null}
-              continueLabel={`Continuar para a rodada ${season.round + 1}`}
-              onContinue={() => setSeason({ ...season, phase: "preview" })} />
+              continueLabel={pendingDecision ? "⏸️ Continuar para a decisão" : `Continuar para a rodada ${season.round + 1}`}
+              onContinue={() => setSeason({ ...season, phase: pendingDecision ? "decision" : "preview" })} />
           )}
 
           {finished && (

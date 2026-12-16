@@ -8,7 +8,7 @@ export function StandingsTable({ teams, highlightId }) {
     <div className="table-wrap">
       <table>
         <thead>
-          <tr><th>#</th><th>Clube</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>SG</th></tr>
+          <tr><th>#</th><th>Clube</th><th>Pts</th><th>J</th><th>V</th><th>E</th><th>D</th><th className="col-gp">GP</th><th className="col-gc">GC</th><th>SG</th></tr>
         </thead>
         <tbody>
           {sorted.map((team, index) => (
