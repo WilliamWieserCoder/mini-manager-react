@@ -6,6 +6,7 @@ import { Crest } from "./components/Crest";
 import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
+  disciplineForNextRound,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
 import { preMatchInfo } from "./logic/pregame.js";
@@ -141,7 +142,11 @@ function clubHistory(results, clubId) {
 function playRound() {
     if (!season || finished) return;
     const tactic = TACTICS.find((t) => t.id === season.tacticId);
-    const ctx = { clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale, fitness: season.fitness };
+    const discipline = disciplineForNextRound(season.results);
+    const unavailable = Object.fromEntries(
+      Object.entries(discipline).map(([clubId, list]) => [clubId, list.map((d) => d.name)]),
+    );
+    const ctx = { clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale, fitness: season.fitness, unavailable };
     const matches = fixtures[season.round].map((m) => simulateMatch(m.home, m.away, ctx));
     let table = season.table;
     for (const m of matches) table = applyResult(table, m);
@@ -313,7 +318,7 @@ function playRound() {
           {season.phase === "preview" && nextFixture && (
             <section className="panel">
               <h2>Rodada {season.round + 1}: próximo jogo</h2>
-              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} />
+              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineForNextRound(season.results)} />
               <h3>Escolha a tática</h3>
               <div className="tactics">
                 {TACTICS.map((t) => (
@@ -469,7 +474,7 @@ function Footer() {
   );
 }
 
-function PreMatchPanel({ fixture, table, results, round }) {
+function PreMatchPanel({ fixture, table, results, round, discipline = {} }) {
   const info = preMatchInfo({ fixture, table, results, round });
   const side = ({ club, position, row, form, zone }, label) => (
     <div className="prematch-side">
@@ -498,6 +503,14 @@ function PreMatchPanel({ fixture, table, results, round }) {
         <ul className="prematch-curiosities">
           {info.curiosities.map((c, i) => <li key={i}>💡 {c}</li>)}
         </ul>
+      )}
+      {[info.home.club, info.away.club].some((c) => discipline[c.id]?.length > 0) && (
+        <p className="prematch-stakes">
+          🟥 Desfalques por suspensão:{" "}
+          {[info.home.club, info.away.club]
+            .flatMap((c) => (discipline[c.id] ?? []).map((d) => `${d.name} (${c.short}, ${d.reason})`))
+            .join("; ")}
+        </p>
       )}
       <p className="prematch-stakes">🎯 {info.stakes}</p>
     </div>

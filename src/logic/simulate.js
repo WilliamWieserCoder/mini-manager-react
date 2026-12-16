@@ -339,11 +339,100 @@ function chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, a
   return { name: best.name, teamId: best.teamId, rating: best.rating };
 }
 
+// Disciplina da próxima rodada, derivada dos cartões já guardados nos
+// resultados — sem campo novo no save, então temporada antiga em andamento
+// também passa a respeitar a regra a partir da rodada seguinte.
+// Regra completa, como no Brasileirão: vermelho (direto ou por segundo
+// amarelo) = fora da próxima rodada; 3 amarelos acumulados na temporada =
+// fora da próxima rodada e a contagem zera ao cumprir. Amarelos do jogo em
+// que o jogador foi expulso pelo 2º amarelo não contam para a série (a
+// suspensão é pela expulsão, e a série anterior fica como estava). Amarelo
+// em jogo de vermelho direto conta normalmente. Saves antigos sem o campo
+// secondYellow: dois amarelos do mesmo jogador no mesmo jogo são lidos
+// como expulsão pelo 2º amarelo, igual à súmula. Retorna
+// { [clubId]: [{ name, reason }] } com os suspensos da próxima rodada.
+export function disciplineForNextRound(results = []) {
+  const yellowSeries = new Map(); // "clubId:nome" -> amarelos na série atual
+  let pending = new Map(); // clubId -> Map(name -> reason), vale p/ próxima rodada
+  for (const round of results ?? []) {
+    const next = new Map();
+    const suspend = (clubId, name, reason) => {
+      if (!next.has(clubId)) next.set(clubId, new Map());
+      // Expulsão tem prioridade sobre o 3º amarelo no motivo exibido.
+      if (!next.get(clubId).has(name) || reason !== "3º amarelo acumulado") {
+        next.get(clubId).set(name, reason);
+      }
+    };
+    for (const match of round ?? []) {
+      const cards = match.cards ?? [];
+      // Quem foi expulso pelo 2º amarelo neste jogo (com ou sem a marca
+      // secondYellow, para saves antigos).
+      const yellowsInMatch = new Map();
+      for (const card of cards) {
+        if (card.type !== "amarelo") continue;
+        const key = `${card.teamId}:${card.player}`;
+        yellowsInMatch.set(key, (yellowsInMatch.get(key) ?? 0) + 1);
+      }
+      const secondYellowExpelled = new Set(
+        cards.filter((c) => c.type === "vermelho" && c.secondYellow)
+          .map((c) => `${c.teamId}:${c.player}`),
+      );
+      for (const [key, count] of yellowsInMatch) {
+        if (count >= 2) secondYellowExpelled.add(key);
+      }
+      for (const card of cards) {
+        const key = `${card.teamId}:${card.player}`;
+        if (card.type === "vermelho") {
+          suspend(card.teamId, card.player,
+            secondYellowExpelled.has(key) ? "expulso pelo 2º amarelo" : "cartão vermelho");
+        } else if (card.type === "amarelo" && !secondYellowExpelled.has(key)) {
+          const series = (yellowSeries.get(key) ?? 0) + 1;
+          if (series >= 3) {
+            suspend(card.teamId, card.player, "3º amarelo acumulado");
+            yellowSeries.set(key, 0); // cumpriu a série: contagem zera
+          } else {
+            yellowSeries.set(key, series);
+          }
+        }
+      }
+      // Expulsão pelo 2º amarelo em save antigo pode não ter o vermelho
+      // registrado — suspende mesmo assim.
+      for (const key of secondYellowExpelled) {
+        const [clubId, ...rest] = key.split(":");
+        suspend(clubId, rest.join(":"), "expulso pelo 2º amarelo");
+      }
+    }
+    pending = next; // quem cumpriu na rodada que passou está liberado
+  }
+  return Object.fromEntries(
+    [...pending].map(([clubId, names]) => [
+      clubId,
+      [...names].map(([name, reason]) => ({ name, reason })),
+    ]),
+  );
+}
+
 // Simula um jogo. Zebras frequentes: a diferença de força pesa pouco no xG,
 // cada time tem "forma do dia" e o xG tem piso e teto — favorito segue
 // favorito, mas o menor vence com regularidade.
 export function simulateMatch(homeId, awayId, userCtx) {
-  const home = teamById[homeId], away = teamById[awayId];
+  // Suspensos (userCtx.unavailable: { [clubId]: [nomes] }) ficam fora de
+  // tudo nesta partida: não marcam, não assistem, não levam cartão, não
+  // entram como substitutos e não são o jogador da partida. Se o goleiro
+  // titular está suspenso, quem fecha o gol é o reserva.
+  const availableView = (club) => {
+    const out = new Set(userCtx?.unavailable?.[club.id] ?? []);
+    if (!out.size) return club;
+    const players = club.players.filter((p) => !out.has(p.name));
+    // Com a regra dos 3 amarelos, um clube pode ter vários suspensos na
+    // mesma rodada e o elenco nomeado encolher bastante — mesmo assim o
+    // suspenso nunca volta: os eventos funcionam com poucos nomes (goleiro
+    // vira "reserva", substituições repetem quem sobrou). Só se literalmente
+    // todo o elenco estiver suspenso é que o clube joga com quem tem.
+    return players.length >= 1 ? { ...club, players } : club;
+  };
+  const home = availableView(teamById[homeId]);
+  const away = availableView(teamById[awayId]);
   const tacticOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
   const ht = tacticOf(homeId), at = tacticOf(awayId);
   const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 + (userCtx.fitness - 70) / 15 : 0);
@@ -431,8 +520,8 @@ export function simulateMatch(homeId, awayId, userCtx) {
   // não credita as defesas da partida inteira a quem saiu mais cedo.
   const keeperOf = (club, expelledAt) => {
     const starter = club.players.find((p) => p.pos === "GOL");
-    if (starter && expelledAt.has(starter.name)) return `Goleiro reserva do ${club.name}`;
-    return starter?.name ?? `Goleiro do ${club.name}`;
+    if (!starter || expelledAt.has(starter.name)) return `Goleiro reserva do ${club.name}`;
+    return starter.name;
   };
   const keepers = [
     { name: keeperOf(home, homeCards.expelledAt), teamId: home.id, saves: hs.saves },
