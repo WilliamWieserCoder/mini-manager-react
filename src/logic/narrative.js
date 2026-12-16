@@ -576,8 +576,11 @@ export function matchNarrative(match, context = {}) {
       const bestIsOpponent = !!mine && best.teamId === opponent.id;
       const pos = bestTeam.players?.find((p) => p.name === best.name)?.pos;
       const rolePhrase = pos === "GOL" ? "seguro debaixo das traves"
-        : pos === "DEF" ? "firme na marcação"
+        : pos === "ZAG" || pos === "DEF" ? "firme na marcação"
+        : pos === "LD" || pos === "LE" ? "fechando o lado do campo e apoiando na frente"
+        : pos === "VOL" ? "dando equilíbrio e proteção à defesa"
         : pos === "MEI" ? (rating >= 7.5 ? "comandando o meio-campo" : "dando ritmo ao meio-campo")
+        : pos === "PON" ? "incomodando a defesa pelos lados o jogo todo"
         : pos === "ATA" ? "incomodando a defesa o jogo todo"
         : "participando bem do jogo";
       const nota = `nota ${fmt(rating)}`;

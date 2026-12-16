@@ -1,4 +1,4 @@
-import { teams as CLUBS, teamById } from "../data/teams.js";
+import { teams as CLUBS, teamById, posGroup } from "../data/teams.js";
 
 export const TACTICS = [
   { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás.", attack: 0.32, defense: -0.16, fitness: -7, morale: 2, cost: 0.4 },
@@ -82,11 +82,12 @@ function poisson(lambda) {
   return goals;
 }
 
-function pickWeighted(players, exclude) {
+function pickWeighted(players, exclude, benchFactor = 1) {
   const pool = players.filter((p) => p.name !== exclude);
-  const total = pool.reduce((s, p) => s + p.weight, 0);
+  const weightOf = (p) => p.weight * (p.bench ? benchFactor : 1);
+  const total = pool.reduce((s, p) => s + weightOf(p), 0);
   let roll = Math.random() * total;
-  for (const p of pool) { roll -= p.weight; if (roll <= 0) return p; }
+  for (const p of pool) { roll -= weightOf(p); if (roll <= 0) return p; }
   return pool[pool.length - 1];
 }
 
@@ -101,9 +102,11 @@ function matchEvents(club, goals, expelledAt = new Map()) {
     while (minutes.has(minute)) minute = ri(2, 90);
     minutes.add(minute);
     const eligible = club.players.filter((p) => !(expelledAt.get(p.name) <= minute));
-    const scorer = pickWeighted(eligible.length ? eligible : club.players);
+    // Reserva entra no segundo tempo: participa de gol, mas com bem menos
+    // minutos que o titular — o protagonismo segue dos principais nomes.
+    const scorer = pickWeighted(eligible.length ? eligible : club.players, undefined, 0.35);
     const assistPool = eligible.filter((p) => p.name !== scorer.name);
-    const assist = Math.random() < 0.72 && assistPool.length ? pickWeighted(assistPool).name : null;
+    const assist = Math.random() < 0.72 && assistPool.length ? pickWeighted(assistPool, undefined, 0.35).name : null;
     events.push({ minute, scorer: scorer.name, assist, teamId: club.id });
   }
   return events.sort((a, b) => a.minute - b.minute);
@@ -116,7 +119,7 @@ function matchEvents(club, goals, expelledAt = new Map()) {
 // atacante menos, goleiro raramente (mas pode, inclusive ser expulso).
 // Quem já tem amarelo joga mais cauteloso (e corre risco de sair), então
 // o segundo amarelo acontece, mas sem virar rotina.
-const CARD_PROPENSITY = { GOL: 0.12, DEF: 1.15, MEI: 1.0, ATA: 0.55 };
+const CARD_PROPENSITY = { GOL: 0.12, LD: 1.05, ZAG: 1.25, LE: 1.05, VOL: 1.2, MEI: 0.9, PON: 0.5, ATA: 0.5, DEF: 1.15 };
 function yellowCount() {
   const roll = Math.random();
   return roll < 0.08 ? 0 : roll < 0.3 ? 1 : roll < 0.62 ? 2 : roll < 0.85 ? 3 : roll < 0.96 ? 4 : 5;
@@ -132,7 +135,9 @@ function matchCards(club) {
   const expelledAt = new Map();
   const pickCardPlayer = () => {
     const pool = club.players.filter((p) => !expelledAt.has(p.name));
-    const weightOf = (p) => CARD_PROPENSITY[p.pos] * (yellowed.has(p.name) ? 0.22 : 1);
+    // Reserva joga menos minutos: leva cartão com bem menos frequência,
+    // mas pode ser amarelado/expulso entrando no segundo tempo.
+    const weightOf = (p) => (CARD_PROPENSITY[p.pos] ?? 0.8) * (p.bench ? 0.22 : 1) * (yellowed.has(p.name) ? 0.22 : 1);
     const total = pool.reduce((s, p) => s + weightOf(p), 0);
     let roll = Math.random() * total;
     for (const p of pool) { roll -= weightOf(p); if (roll <= 0) return p; }
@@ -266,11 +271,19 @@ function chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, a
       // Forma do dia e qualidade têm peso pequeno: servem para desempatar
       // atuações parecidas, nunca para apagar o que aconteceu em campo.
       const form = ((rand(-1, 1) + rand(-1, 1)) / 2) * 0.38;
-      const quality = player.pos === "DEF" ? (player.weight - 2.5) * 0.04
-        : player.pos === "MEI" ? (player.weight - 6) * 0.025
-        : player.pos === "ATA" ? (player.weight - 8.5) * 0.025
+      const group = posGroup(player.pos);
+      const quality = group === "DEF" ? (player.weight - 2.5) * 0.04
+        : group === "MEI" ? (player.weight - 6) * 0.025
+        : group === "ATA" ? (player.weight - 8.5) * 0.025
         : 0;
       let score = 6.48 + form + Math.max(-0.12, Math.min(0.14, quality));
+      // Reserva parte atrás: sem participar de gol, dificilmente é o craque;
+      // entrando e decidindo, pode levar o prêmio normalmente. Goleiro que
+      // não é o titular em campo (o primeiro GOL disponível) não recebe o
+      // crédito das defesas.
+      const effectiveKeeper = side.club.players.find((p) => p.pos === "GOL");
+      if (player.pos === "GOL" && player !== effectiveKeeper) score -= 2;
+      else if (player.bench) score -= involved ? 0.18 : 0.6;
 
       // Resultado: vantagem natural para o vencedor.
       score += won ? 0.34 : drew ? 0.06 : -0.3;
@@ -296,7 +309,7 @@ function chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, a
           if (!won && margin === -1 && saves >= 5) score += (saves - 4) * 0.38;
           if (side.conceded === 1 && saves >= 6) score += 0.45;
         }
-      } else if (player.pos === "DEF") {
+      } else if (group === "DEF") {
         // Trabalho defensivo do time, com uma parcela individual. Sem
         // sofrer gol isso pode render o prêmio; vazado, o bônus é contido
         // e a penalidade por gol sofrido pesa.
@@ -314,7 +327,7 @@ function chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, a
           if (heroic) score += 0.42;
           if (!involved) score = Math.min(score, heroic ? 7.85 : 7.45);
         }
-      } else if (player.pos === "MEI") {
+      } else if (group === "MEI") {
         score += side.conceded === 0 ? 0.28 : -side.conceded * 0.08;
         score += Math.max(-0.16, Math.min(0.24, (side.stats.possession - 50) / 95));
         score += Math.max(-0.08, Math.min(0.16, (side.stats.passAcc - 82) / 75));
@@ -528,7 +541,10 @@ export function simulateMatch(homeId, awayId, userCtx) {
       const pool = club.players.filter((p) =>
         !entered.has(p.name) && !appeared.has(p.name) && !(teamCards.expelledAt.get(p.name) <= minute));
       const fallback = club.players.filter((p) => !entered.has(p.name) && !teamCards.expelledAt.has(p.name));
-      const player = pickWeighted(pool.length ? pool : fallback.length ? fallback : club.players);
+      // Quem entra é reserva de verdade: o banco tem preferência sobre
+      // titular que ainda não apareceu no jogo.
+      const benchPool = pool.filter((p) => p.bench);
+      const player = pickWeighted(benchPool.length ? benchPool : pool.length ? pool : fallback.length ? fallback : club.players);
       entered.add(player.name);
       return { minute, player: player.name, teamId: club.id };
     });
@@ -540,8 +556,10 @@ export function simulateMatch(homeId, awayId, userCtx) {
   // não credita as defesas da partida inteira a quem saiu mais cedo.
   const keeperOf = (club, expelledAt) => {
     const starter = club.players.find((p) => p.pos === "GOL");
-    if (!starter || expelledAt.has(starter.name)) return `Goleiro reserva do ${club.name}`;
-    return starter.name;
+    if (starter && !expelledAt.has(starter.name)) return starter.name;
+    // Titular expulso (ou ausente): o reserva real assume o gol.
+    const reserve = club.players.find((p) => p.pos === "GOL" && p !== starter && !expelledAt.has(p.name));
+    return reserve?.name ?? `Goleiro reserva do ${club.name}`;
   };
   const keepers = [
     { name: keeperOf(home, homeCards.expelledAt), teamId: home.id, saves: hs.saves },

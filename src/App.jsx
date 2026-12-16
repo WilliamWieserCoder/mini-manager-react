@@ -739,7 +739,7 @@ function MatchReport({ match, clubId, round, position, points, history, continue
 // atual (2 = pendurado, a um do 3º que suspende), suspenso para a próxima
 // rodada com o motivo, ou limpo. Gols e assistências da temporada ajudam a
 // conhecer o elenco. Sem campo novo no save — tudo derivado dos resultados.
-const SQUAD_GROUPS = [["GOL", "Goleiro"], ["DEF", "Defesa"], ["MEI", "Meio-campo"], ["ATA", "Ataque"]];
+const SQUAD_GROUPS = [["GOL", "Goleiros"], ["LD", "Laterais-direitos"], ["ZAG", "Zagueiros"], ["LE", "Laterais-esquerdos"], ["VOL", "Volantes"], ["MEI", "Meias"], ["PON", "Pontas"], ["ATA", "Atacantes"]];
 
 function SquadList({ club, results, finished }) {
   const { suspended, yellowSeries } = disciplineStateForNextRound(results);
@@ -762,7 +762,7 @@ function SquadList({ club, results, finished }) {
       </p>
       {SQUAD_GROUPS.map(([pos, label]) => {
         const group = club.players.filter((p) => p.pos === pos)
-          .sort((a, b) => b.weight - a.weight);
+          .sort((a, b) => (a.bench ? 1 : 0) - (b.bench ? 1 : 0) || b.weight - a.weight);
         if (!group.length) return null;
         return (
           <div key={pos} className="squad-group">
@@ -776,7 +776,7 @@ function SquadList({ club, results, finished }) {
                 return (
                   <li key={p.name} className={`squad-row ${state}`}>
                     <span className="squad-pos">{p.pos}</span>
-                    <span className="squad-name">{p.name}
+                    <span className="squad-name">{p.name}{p.bench ? " (reserva)" : ""}
                       {(n.goals > 0 || n.assists > 0) && (
                         <small>{n.goals > 0 ? `⚽ ${n.goals} gol${n.goals > 1 ? "s" : ""}` : ""}{n.goals > 0 && n.assists > 0 ? " · " : ""}{n.assists > 0 ? `🎯 ${n.assists} assist.` : ""}</small>
                       )}
