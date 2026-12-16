@@ -544,17 +544,36 @@ function ScoreLine({ match, compact }) {
   );
 }
 
-// Títulos de grupo das estatísticas (só aparecem no mobile, como no original).
-const STAT_GROUPS = { possession: "Controle do jogo", shots: "Ataque", passes: "Passe e duelos", saves: "Defesa" };
-
-const STAT_ROWS = [
-  ["possession", "Posse de bola (%)"], ["shots", "Finalizações"], ["onTarget", "No alvo"],
-  ["xg", "Gols esperados (xG)"], ["bigChances", "Grandes chances"], ["touchesBox", "Toques na área"],
-  ["corners", "Escanteios"], ["offsides", "Impedimentos"], ["passes", "Passes"],
-  ["passAcc", "Precisão de passe (%)"], ["finalThird", "Passes no terço final"],
-  ["duels", "Duelos vencidos"], ["saves", "Defesas do goleiro"], ["tackles", "Desarmes"],
-  ["interceptions", "Interceptações"], ["clearances", "Cortes"], ["fouls", "Faltas"],
+// Estatísticas da partida agrupadas por tema. A posse de bola NÃO entra
+// nesta lista: ela já é a apresentação de destaque (percentuais + barra
+// nas cores dos clubes) no topo do cartão de estatísticas — uma vez só.
+const STAT_GROUPS = [
+  ["Ataque", [
+    ["shots", "Finalizações"], ["onTarget", "No alvo"],
+    ["xg", "Gols esperados (xG)"], ["bigChances", "Grandes chances"],
+    ["touchesBox", "Toques na área"], ["corners", "Escanteios"],
+    ["offsides", "Impedimentos"],
+  ]],
+  ["Passe e duelos", [
+    ["passes", "Passes"], ["passAcc", "Precisão de passe"],
+    ["finalThird", "Passes no terço final"], ["duels", "Duelos vencidos"],
+  ]],
+  ["Defesa", [
+    ["saves", "Defesas do goleiro"], ["tackles", "Desarmes"],
+    ["interceptions", "Interceptações"], ["clearances", "Cortes"],
+    ["fouls", "Faltas"],
+  ]],
 ];
+
+// Nesses itens, número menor é melhor (o destaque vai para quem fez menos).
+const STAT_LOWER_BETTER = new Set(["offsides", "fouls"]);
+
+const formatStat = (key, value) => {
+  if (value == null) return "—";
+  if (key === "xg") return Number(value).toFixed(2).replace(".", ",");
+  if (key === "passAcc") return `${value}%`;
+  return value;
+};
 
 function MatchReport({ match, clubId, round, position, points, history, continueLabel, onContinue, note }) {
   const home = teamById[match.home], away = teamById[match.away];
@@ -706,35 +725,63 @@ function MatchReport({ match, clubId, round, position, points, history, continue
           </div>
         ))}
       </div>
-      <div className="possession-labels m-only" aria-hidden="true">
-        <strong>{match.stats.home.possession}%</strong><span>Posse de bola</span><strong>{match.stats.away.possession}%</strong>
-      </div>
-      <div className="possession" aria-label="Posse de bola">
-        <span style={{ width: `${match.stats.home.possession}%`, background: home.color }} />
-        <span style={{ width: `${match.stats.away.possession}%`, background: away.color }} />
-      </div>
-      <div className="stats">
-        {STAT_ROWS.map(([key, label]) => {
-          const h = match.stats.home[key], a = match.stats.away[key];
-          const total = h + a || 1;
-          const group = STAT_GROUPS[key];
-          return (
-            <div className="stat-block" key={key}>
-              {group && <h4 className="stat-group m-only">{group}</h4>}
-              <div className="stat-row">
-                <strong>{h}</strong>
-                <div className="stat-mid">
-                  <span>{label}</span>
-                  <div className="stat-bars">
-                    <i style={{ width: `${(h / total) * 100}%`, background: home.color }} />
-                    <i style={{ width: `${(a / total) * 100}%`, background: away.color }} />
+      <div className="stats-card">
+        <div className="stats-head">
+          <span className="stats-club"><Crest club={home} size={26} /> {home.short}</span>
+          <h3>Estatísticas da partida</h3>
+          <span className="stats-club"><Crest club={away} size={26} /> {away.short}</span>
+        </div>
+        {/* Posse de bola: apresentação única, em destaque no topo do cartão. */}
+        <div className="possession-block">
+          <div className="possession-labels">
+            <strong className={match.stats.home.possession >= match.stats.away.possession ? "lead" : undefined}>
+              {match.stats.home.possession}%
+            </strong>
+            <span>Posse de bola</span>
+            <strong className={match.stats.away.possession > match.stats.home.possession ? "lead" : undefined}>
+              {match.stats.away.possession}%
+            </strong>
+          </div>
+          <div
+            className="possession"
+            role="img"
+            aria-label={`Posse de bola: ${home.name} ${match.stats.home.possession}%, ${away.name} ${match.stats.away.possession}%`}
+          >
+            <span style={{ width: `${match.stats.home.possession}%`, background: home.color }} />
+            <span style={{ width: `${match.stats.away.possession}%`, background: away.color }} />
+          </div>
+        </div>
+        {STAT_GROUPS.map(([group, rows]) => (
+          <div className="stat-group-block" key={group}>
+            <h4 className="stat-group">{group}</h4>
+            <div className="stats">
+              {rows.map(([key, label]) => {
+                const h = match.stats.home[key], a = match.stats.away[key];
+                const max = Math.max(h ?? 0, a ?? 0) || 1;
+                const lowerBetter = STAT_LOWER_BETTER.has(key);
+                const homeLead = h !== a && (lowerBetter ? h < a : h > a);
+                const awayLead = h !== a && (lowerBetter ? a < h : a > h);
+                return (
+                  <div className="stat-row" key={key}>
+                    <strong className={homeLead ? "lead" : undefined}>{formatStat(key, h)}</strong>
+                    <div className="stat-mid">
+                      <span>{label}</span>
+                      <div className="stat-bars" aria-hidden="true">
+                        <span className="stat-track home">
+                          <i style={{ width: `${((h ?? 0) / max) * 100}%`, background: home.color }} />
+                        </span>
+                        <span className="stat-track away">
+                          <i style={{ width: `${((a ?? 0) / max) * 100}%`, background: away.color }} />
+                        </span>
+                      </div>
+                    </div>
+                    <strong className={awayLead ? "lead" : undefined}>{formatStat(key, a)}</strong>
                   </div>
-                </div>
-                <strong>{a}</strong>
-              </div>
+                );
+              })}
             </div>
-          );
-        })}
+          </div>
+        ))}
       </div>
       <h3>Linha do tempo</h3>
       <ul className="timeline">
