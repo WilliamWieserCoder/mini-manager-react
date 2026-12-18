@@ -528,7 +528,6 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
   const bySlot = new Map(lineup.starters.map(({ slot, player }) => [slot.key, player]));
   const selected = lineup.starters.find(({ slot }) => slot.key === selectedSlot) ?? null;
   const options = selected ? swapOptions(lineup, selected.slot.key) : [];
-  const effect = (label, value) => `${label} ${value > 0 ? "+" : ""}${String(value).replace(".", ",")}`;
   return (
     <div className="lineup-panel">
       <h3>Escalação e formação <span className="version-badge">atualização 0.2</span></h3>
@@ -541,11 +540,9 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
           <button key={f.id} className={f.id === formationId ? "formation-btn active" : "formation-btn"}
             aria-pressed={f.id === formationId} onClick={() => onFormation(f.id)}>
             <strong>{f.label}</strong>
-            <span>{effect("Ataque", f.attack)} · {effect("Defesa", f.defense)} · {effect("Meio", f.midfield)}</span>
           </button>
         ))}
       </div>
-      <p className="hint formation-desc">{formation.desc}</p>
       <div className="lineup-layout">
         <div className="pitch" aria-label={`Time titular do ${club.name} no ${formation.label}`}>
           {formation.lines.map((line, i) => (
