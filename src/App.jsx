@@ -9,6 +9,7 @@ import {
   disciplineForNextRound, disciplineStateForNextRound,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
+import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, SECTOR_LABELS } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
@@ -31,6 +32,8 @@ function freshSeason(clubId) {
     clubId, round: 0, table: emptyTable(), results: [], fixtures: buildFixtures(),
     patrimonio: initialPatrimonio(club), morale: 65, fitness: 85, bonus: 0,
     tacticId: "equilibrio", phase: "preview", decisionDone: [], archived: false,
+    // 0.2: formação inicial é a padrão do clube; trocas manuais começam vazias.
+    formationId: defaultFormationFor(clubId), lineupOverrides: {},
     lastDecision: null,
   };
 }
@@ -61,6 +64,7 @@ export default function App() {
   const [copied, setCopied] = useState(false);
   const [confirmErase, setConfirmErase] = useState(false);
   const [previewId, setPreviewId] = useState(null);
+  const [selectedSlot, setSelectedSlot] = useState(null);
   const tabsRef = useRef(null);
 
   useEffect(() => {
@@ -91,6 +95,14 @@ export default function App() {
   const pendingDecision = season && !finished && DECISIONS[season.round]
     && !(season.decisionDone ?? []).includes(season.round)
     ? DECISIONS[season.round] : null;
+  // 0.2 — escalação e formação. Save antigo (sem os campos) entra com a
+  // formação padrão do clube e o 11 automático, sem perder nada.
+  const formationId = season ? season.formationId ?? defaultFormationFor(season.clubId) : null;
+  const lineupOverrides = season?.lineupOverrides ?? {};
+  const disciplineNow = season ? disciplineForNextRound(season.results) : {};
+  const myLineup = season && club
+    ? buildLineup(club, formationId, (disciplineNow[season.clubId] ?? []).map((d) => d.name), lineupOverrides)
+    : null;
 
   // No mobile, cada troca de tela volta ao topo sozinha, como se a página
   // atualizasse: escolher clube, confirmar a rodada e ver o relatório,
@@ -128,6 +140,7 @@ export default function App() {
 
   function chooseClub(clubId) {
     setPreviewId(null);
+    setSelectedSlot(null);
     setSeason(freshSeason(clubId));
     setTab("jogo");
   }
@@ -151,7 +164,11 @@ function playRound() {
     const unavailable = Object.fromEntries(
       Object.entries(discipline).map(([clubId, list]) => [clubId, list.map((d) => d.name)]),
     );
-    const ctx = { clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale, fitness: season.fitness, unavailable };
+    const ctx = {
+      clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale,
+      fitness: season.fitness, unavailable,
+      formationId, lineupOverrides,
+    };
     const matches = fixtures[season.round].map((m) => simulateMatch(m.home, m.away, ctx));
     let table = season.table;
     for (const m of matches) table = applyResult(table, m);
@@ -256,7 +273,7 @@ function playRound() {
           <div className="intro">
             <p>Você é o treinador de um dos 20 clubes da Série A. São <strong>38 rodadas</strong>, ida e volta, contra todos os adversários oficiais.</p>
             <ol>
-              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática: pressão total, equilíbrio, retranca ou base e ousadia.</li>
+              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1 ou 3-5-2) e ajuste os titulares trocando por reservas do mesmo setor.</li>
               <li><strong>Cuide do patrimônio, da moral e do fôlego</strong> do elenco — e tome decisões de bastidores na janela, no returno e na reta final.</li>
               <li><strong>Some pontos e suba na tabela:</strong> o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos são rebaixados. A missão muda conforme o tamanho do clube.</li>
             </ol>
@@ -351,7 +368,20 @@ function playRound() {
             <section className="panel">
               <h2>Rodada {season.round + 1}: próximo jogo</h2>
               {season.lastDecision && <p className="hint">Decisão de bastidores: {season.lastDecision}.</p>}
-              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineForNextRound(season.results)} />
+              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineNow}
+                formations={{
+                  [season.clubId]: formationId,
+                  [nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]:
+                    defaultFormationFor(nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home),
+                }} />
+              <LineupPanel
+                club={club} lineup={myLineup} formationId={formationId}
+                selectedSlot={selectedSlot} setSelectedSlot={setSelectedSlot}
+                hasOverrides={Object.keys(lineupOverrides).length > 0}
+                onFormation={(id) => { setSelectedSlot(null); setSeason({ ...season, formationId: id, lineupOverrides: {} }); }}
+                onSwap={(slotKey, name, outName) => { setSelectedSlot(null); setSeason({ ...season, formationId, lineupOverrides: { ...lineupOverrides, [slotKey]: { in: name, out: outName } } }); }}
+                onReset={() => { setSelectedSlot(null); setSeason({ ...season, formationId, lineupOverrides: {} }); }}
+              />
               <h3>Escolha a tática</h3>
               <div className="tactics">
                 {TACTICS.map((t) => (
@@ -431,7 +461,9 @@ function playRound() {
       {tab === "elenco" && (
         <section className="panel">
           <h2>Elenco do {club.name}</h2>
-          <SquadList club={club} results={season.results} finished={finished} />
+          <SquadList club={club} results={season.results} finished={finished}
+            starters={new Set(myLineup?.starters.map(({ player }) => player.name) ?? [])}
+            formationLabel={formationById(formationId).label} />
         </section>
       )}
 
@@ -486,6 +518,92 @@ function playRound() {
   );
 }
 
+// Painel da atualização 0.2: escolha da formação + campo com os 11
+// titulares. O jogo monta o 11 automático (suspenso fora, reserva entra);
+// tocar num titular abre as opções de troca por reserva do mesmo setor.
+// A escolha fica salva na temporada e persiste entre rodadas.
+function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot, hasOverrides, onFormation, onSwap, onReset }) {
+  if (!lineup) return null;
+  const formation = formationById(formationId);
+  const bySlot = new Map(lineup.starters.map(({ slot, player }) => [slot.key, player]));
+  const selected = lineup.starters.find(({ slot }) => slot.key === selectedSlot) ?? null;
+  const options = selected ? swapOptions(lineup, selected.slot.key) : [];
+  const effect = (label, value) => `${label} ${value > 0 ? "+" : ""}${String(value).replace(".", ",")}`;
+  return (
+    <div className="lineup-panel">
+      <h3>Escalação e formação <span className="version-badge">atualização 0.2</span></h3>
+      <p className="hint">
+        O jogo monta os 11 melhores disponíveis no {formation.label}. Toque num titular para trocar
+        por um reserva do mesmo setor. Suspenso sai do time automaticamente.
+      </p>
+      <div className="formation-picker" role="group" aria-label="Escolha a formação">
+        {FORMATIONS.map((f) => (
+          <button key={f.id} className={f.id === formationId ? "formation-btn active" : "formation-btn"}
+            aria-pressed={f.id === formationId} onClick={() => onFormation(f.id)}>
+            <strong>{f.label}</strong>
+            <span>{effect("Ataque", f.attack)} · {effect("Defesa", f.defense)} · {effect("Meio", f.midfield)}</span>
+          </button>
+        ))}
+      </div>
+      <p className="hint formation-desc">{formation.desc}</p>
+      <div className="lineup-layout">
+        <div className="pitch" aria-label={`Time titular do ${club.name} no ${formation.label}`}>
+          {formation.lines.map((line, i) => (
+            <div className="pitch-line" key={i}>
+              {line.map((slot) => {
+                const player = bySlot.get(slot.key);
+                if (!player) return null;
+                return (
+                  <button key={slot.key}
+                    className={selectedSlot === slot.key ? "pitch-player selected" : "pitch-player"}
+                    aria-pressed={selectedSlot === slot.key}
+                    aria-label={`${slot.pos}: ${player.name}. Toque para trocar por um reserva do mesmo setor.`}
+                    onClick={() => setSelectedSlot(selectedSlot === slot.key ? null : slot.key)}>
+                    <span className="pitch-pos">{slot.pos}</span>
+                    <span className="pitch-name">{player.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <div className="lineup-side">
+          {lineup.suspended.length > 0 && (
+            <p className="lineup-suspended">
+              🟥 Fora por suspensão: {lineup.suspended.map((p) => p.name).join(", ")} — o reserva do setor entrou automaticamente.
+            </p>
+          )}
+          {selected ? (
+            <div className="swap-box">
+              <h4>Trocar {selected.player.name} ({selected.slot.pos})</h4>
+              <p className="hint">Reservas do setor {SECTOR_LABELS[selected.slot.sector].toLowerCase()} disponíveis:</p>
+              {options.length === 0 ? (
+                <p className="hint">Nenhum reserva disponível neste setor.</p>
+              ) : (
+                <div className="swap-options">
+                  {options.map((p) => (
+                    <button key={p.name} className="swap-option" onClick={() => onSwap(selected.slot.key, p.name, selected.player.name)}>
+                      <span className="squad-pos">{p.pos}</span>
+                      <span>{p.name}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <button className="ghost small" onClick={() => setSelectedSlot(null)}>Cancelar</button>
+            </div>
+          ) : (
+            <p className="hint">Toque num titular no campo para ver quem pode entrar no lugar dele. Quem está no banco só entra como substituto no segundo tempo; gol, assistência e cartão são de quem começa jogando.</p>
+          )}
+          {hasOverrides && (
+            <button className="ghost small" onClick={onReset}>Restaurar o 11 automático</button>
+          )}
+          <p className="hint">Banco: {lineup.bench.map((p) => p.name).join(", ") || "—"}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function Footer() {
   return (
     <footer>
@@ -501,7 +619,7 @@ function Footer() {
   );
 }
 
-function PreMatchPanel({ fixture, table, results, round, discipline = {} }) {
+function PreMatchPanel({ fixture, table, results, round, discipline = {}, formations = {} }) {
   const info = preMatchInfo({ fixture, table, results, round });
   const side = ({ club, position, row, form, zone }, label) => (
     <div className="prematch-side">
@@ -510,6 +628,7 @@ function PreMatchPanel({ fixture, table, results, round, discipline = {} }) {
       <span className="prematch-label">{label} · {club.city}</span>
       <span>{info.played === 0 ? "Estreia no campeonato" : `${position}º lugar · ${row.points} pts · ${zone}`}</span>
       <span>Força {club.strength}{info.played > 0 ? ` · ${row.gf} gols pró, ${row.ga} contra` : ""}</span>
+      {formations[club.id] && <span>Formação {formationById(formations[club.id]).label}</span>}
       {form.length > 0 && (
         <span className="form-badges" aria-label={`Últimos resultados do ${club.name}: ${form.join(", ")}`}>
           {form.map((r, i) => <i key={i} className={`form-${r.toLowerCase()}`}>{r}</i>)}
@@ -648,6 +767,11 @@ function MatchReport({ match, clubId, round, position, points, history, continue
         {continueLabel && <button className="primary" onClick={onContinue}>{continueLabel}</button>}
       </div>
       {note && <p className="hint">{note}</p>}
+      {match.formations && (
+        <p className="hint formations-line">
+          Formações: {home.name} no {formationById(match.formations.home).label} · {away.name} no {formationById(match.formations.away).label}
+        </p>
+      )}
       <div className="matchup score-big">
         <div>
           <Crest club={home} size={92} /><strong>{home.name}</strong>
@@ -808,7 +932,7 @@ function MatchReport({ match, clubId, round, position, points, history, continue
 // conhecer o elenco. Sem campo novo no save — tudo derivado dos resultados.
 const SQUAD_GROUPS = [["GOL", "Goleiros"], ["LD", "Laterais-direitos"], ["ZAG", "Zagueiros"], ["LE", "Laterais-esquerdos"], ["VOL", "Volantes"], ["MEI", "Meias"], ["PON", "Pontas"], ["ATA", "Atacantes"]];
 
-function SquadList({ club, results, finished }) {
+function SquadList({ club, results, finished, starters = new Set(), formationLabel = null }) {
   const { suspended, yellowSeries } = disciplineStateForNextRound(results);
   const suspendedByName = new Map((suspended[club.id] ?? []).map((d) => [d.name, d.reason]));
   const yellows = yellowSeries[club.id] ?? {};
@@ -827,6 +951,9 @@ function SquadList({ club, results, finished }) {
           ? `${suspensos ? `🟥 ${suspensos} suspenso${suspensos > 1 ? "s" : ""}` : ""}${suspensos && pendurados ? " · " : ""}${pendurados ? `🟨🟨 ${pendurados} pendurado${pendurados > 1 ? "s" : ""}` : ""} — 3 amarelos acumulados ou expulsão tiram o jogador da rodada seguinte.`
           : "Ninguém pendurado ou suspenso. 🟨 3 amarelos acumulados ou expulsão tiram o jogador da rodada seguinte."}
       </p>
+      {formationLabel && !finished && (
+        <p className="hint squad-summary">⭐ = titular no {formationLabel} para a próxima rodada (suspenso sai do 11 automaticamente).</p>
+      )}
       {SQUAD_GROUPS.map(([pos, label]) => {
         const group = club.players.filter((p) => p.pos === pos)
           .sort((a, b) => (a.bench ? 1 : 0) - (b.bench ? 1 : 0) || b.weight - a.weight);
@@ -843,7 +970,7 @@ function SquadList({ club, results, finished }) {
                 return (
                   <li key={p.name} className={`squad-row ${state}`}>
                     <span className="squad-pos">{p.pos}</span>
-                    <span className="squad-name">{p.name}{p.bench ? " (reserva)" : ""}
+                    <span className="squad-name">{starters.has(p.name) && !finished ? "⭐ " : ""}{p.name}{starters.has(p.name) && !finished ? " (titular)" : p.bench ? " (reserva)" : ""}
                       {(n.goals > 0 || n.assists > 0) && (
                         <small>{n.goals > 0 ? `⚽ ${n.goals} gol${n.goals > 1 ? "s" : ""}` : ""}{n.goals > 0 && n.assists > 0 ? " · " : ""}{n.assists > 0 ? `🎯 ${n.assists} assist.` : ""}</small>
                       )}

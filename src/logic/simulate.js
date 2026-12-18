@@ -1,4 +1,5 @@
 import { teams as CLUBS, teamById, posGroup } from "../data/teams.js";
+import { buildLineup, defaultFormationFor, formationById } from "./lineup.js";
 
 export const TACTICS = [
   { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás.", attack: 0.32, defense: -0.16, fitness: -7, morale: 2, cost: 0.4 },
@@ -16,7 +17,7 @@ export const TACTICS = [
 // fôlego, moral e recuperação são ganhos de curto prazo, e guardar/vender
 // enche o patrimônio cobrando no campo. Nenhuma opção ganha em tudo: a
 // escolha certa depende do momento (patrimônio, moral e fôlego atuais).
-// `cost` é o patrimônio exigido; opção sem caixa fica indisponível na tela.
+// `cost` é o patrimônio exigido; opção sem patrimônio fica indisponível na tela.
 export const DECISIONS = {
   10: { title: "Janela de transferências", text: "A janela abriu e a diretoria pergunta: como usar o patrimônio para o restante do campeonato?", options: [
     { label: "Contratar um reforço de peso", desc: "Nome que chega para decidir: −R$ 18 mi de patrimônio, força do elenco +3, moral +4.", cost: 18, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 18, bonus: s.bonus + 3, morale: clamp(s.morale + 4) }) },
@@ -32,7 +33,7 @@ export const DECISIONS = {
     { label: "Descanso e recuperação", desc: "Semana leve para recarregar as baterias: fôlego +14, moral +2.", apply: (s) => ({ ...s, fitness: clamp(s.fitness + 14), morale: clamp(s.morale + 2) }) },
     { label: "Bicho dobrado", desc: "Premiação extra por vitória no returno: −R$ 5 mi, moral +10.", cost: 5, apply: (s) => ({ ...s, patrimonio: s.patrimonio - 5, morale: clamp(s.morale + 10) }) },
     { label: "Ação com a torcida", desc: "Campanha de sócios e estádio cheio: +R$ 5 mi, moral +5, fôlego −6 com os compromissos.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 5, morale: clamp(s.morale + 5), fitness: clamp(s.fitness - 6) }) },
-    { label: "Vender um reserva excedente", desc: "Enxugar o elenco e fazer caixa: +R$ 8 mi, força −1, moral −4.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 8, bonus: s.bonus - 1, morale: clamp(s.morale - 4) }) },
+    { label: "Vender um reserva excedente", desc: "Enxugar o elenco e reforçar o patrimônio: +R$ 8 mi, força −1, moral −4.", apply: (s) => ({ ...s, patrimonio: s.patrimonio + 8, bonus: s.bonus - 1, morale: clamp(s.morale - 4) }) },
   ]},
   29: { title: "Reta final", text: "Nove rodadas para o fim. Como encarar a reta final do campeonato?", options: [
     { label: "Tudo ou nada", desc: "Força máxima no campo, custe o que custar: força +3, moral +4, fôlego −18.", apply: (s) => ({ ...s, bonus: s.bonus + 3, morale: clamp(s.morale + 4), fitness: clamp(s.fitness - 18) }) },
@@ -464,30 +465,57 @@ function computeDiscipline(results = []) {
 // cada time tem "forma do dia" e o xG tem piso e teto — favorito segue
 // favorito, mas o menor vence com regularidade.
 export function simulateMatch(homeId, awayId, userCtx) {
+  // Atualização 0.2: cada clube entra com formação e 11 titulares.
+  // - Clube do jogador: formação e trocas manuais vêm do userCtx
+  //   (formationId/lineupOverrides, salvos na temporada).
+  // - Clubes da IA: formação padrão do clube e 11 automático.
+  // - userCtx.formations ({ [clubId]: formationId }) força a formação de
+  //   qualquer clube (usado nos testes de balanceamento).
   // Suspensos (userCtx.unavailable: { [clubId]: [nomes] }) ficam fora de
-  // tudo nesta partida: não marcam, não assistem, não levam cartão, não
-  // entram como substitutos e não são o jogador da partida. Se o goleiro
-  // titular está suspenso, quem fecha o gol é o reserva.
-  const availableView = (club) => {
-    const out = new Set(userCtx?.unavailable?.[club.id] ?? []);
-    if (!out.size) return club;
-    const players = club.players.filter((p) => !out.has(p.name));
-    // Com a regra dos 3 amarelos, um clube pode ter vários suspensos na
-    // mesma rodada e o elenco nomeado encolher bastante — mesmo assim o
-    // suspenso nunca volta: os eventos funcionam com poucos nomes (goleiro
-    // vira "reserva", substituições repetem quem sobrou). Só se literalmente
-    // todo o elenco estiver suspenso é que o clube joga com quem tem.
-    return players.length >= 1 ? { ...club, players } : club;
+  // tudo nesta partida: não entram no 11 nem no banco, não marcam, não
+  // assistem, não levam cartão e não são o jogador da partida — o reserva
+  // do setor entra automaticamente no lugar. Só quem está no 11 participa
+  // dos eventos (gol, assistência, cartão, craque); quem está no banco só
+  // aparece entrando como substituto no segundo tempo.
+  const formationOf = (id) =>
+    userCtx?.formations?.[id]
+    ?? (userCtx && id === userCtx.clubId && userCtx.formationId
+      ? userCtx.formationId
+      : defaultFormationFor(id));
+  const lineupView = (club) => {
+    const lineup = buildLineup(
+      club,
+      formationOf(club.id),
+      userCtx?.unavailable?.[club.id] ?? [],
+      userCtx && club.id === userCtx.clubId ? userCtx.lineupOverrides ?? {} : {},
+    );
+    return {
+      ...club,
+      // Titular é titular: quem foi promovido do banco joga com
+      // protagonismo de titular (sem o desconto de reserva nos eventos).
+      players: lineup.starters.map(({ player }) => ({ ...player, bench: false })),
+      benchPlayers: lineup.bench.map((player) => ({ ...player, bench: true })),
+      formation: lineup.formation,
+      lineupDeltaXg: lineup.deltaXg,
+    };
   };
-  const home = availableView(teamById[homeId]);
-  const away = availableView(teamById[awayId]);
-  const tacticOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
+  const home = lineupView(teamById[homeId]);
+  const away = lineupView(teamById[awayId]);
+  const tacticOf = (id) =>
+    userCtx?.tactics?.[id]
+    ?? (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
   const ht = tacticOf(homeId), at = tacticOf(awayId);
   const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 + (userCtx.fitness - 70) / 15 : 0);
   const hStr = home.strength + bonusOf(homeId) + rand(-7, 7);
   const aStr = away.strength + bonusOf(awayId) + rand(-7, 7);
-  let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.036 + ht.attack - at.defense));
-  let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense));
+  // Formação entra como ajuste pequeno de ataque/defesa (e o delta de
+  // mexer no 11 automático, também pequeno e com teto): muda a leitura do
+  // duelo sem virar botão de vitória.
+  const hf = home.formation, af = away.formation;
+  let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.036 + ht.attack - at.defense
+    + hf.attack - af.defense + home.lineupDeltaXg - away.lineupDeltaXg / 2));
+  let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense
+    + af.attack - hf.defense + away.lineupDeltaXg - home.lineupDeltaXg / 2));
 
   // Cartões primeiro, porque a expulsão muda o jogo: com um a menos pelo
   // resto da partida, o time cria menos e o adversário cria mais, em
@@ -525,7 +553,8 @@ export function simulateMatch(homeId, awayId, userCtx) {
   hs.saves = Math.max(0, as.onTarget - awayGoals);
   as.saves = Math.max(0, hs.onTarget - homeGoals);
   // Posse também sente o um a menos.
-  const possessionHome = clamp(50 + (hStr - aStr) * 0.7 + rand(-9, 9) + (awayDown - homeDown) * 7, 28, 72);
+  const possessionHome = clamp(50 + (hStr - aStr) * 0.7 + rand(-9, 9) + (awayDown - homeDown) * 7
+    + (hf.midfield - af.midfield), 28, 72);
   hs.possession = possessionHome; as.possession = 100 - possessionHome;
 
   const cards = [...homeCards.cards, ...awayCards.cards].sort((a, b) => a.minute - b.minute);
@@ -542,24 +571,14 @@ export function simulateMatch(homeId, awayId, userCtx) {
     ...matchEvents(away, awayGoals, awayCards.expelledAt),
   ].sort((a, b) => a.minute - b.minute);
 
-  // Substituição: quem entra não pode ser jogador já expulso, nem alguém
-  // que já apareceu no jogo (cartão, gol ou assistência) antes de entrar,
-  // nem o mesmo nome entrando duas vezes.
-  const subs = [[home, homeCards], [away, awayCards]].flatMap(([club, teamCards]) => {
+  // Substituição (0.2): quem entra vem do banco da partida — disponível,
+  // fora do 11 e sem suspensão. Titular não "entra" de novo e suspenso
+  // nunca aparece. O mesmo nome não entra duas vezes.
+  const subs = [home, away].flatMap((club) => {
     const entered = new Set();
     return [ri(55, 70), ri(70, 85)].map((minute) => {
-      const appeared = new Set([
-        ...teamCards.cards.filter((c) => c.minute <= minute).map((c) => c.player),
-        ...events.filter((e) => e.teamId === club.id && e.minute <= minute)
-          .flatMap((e) => [e.scorer, e.assist].filter(Boolean)),
-      ]);
-      const pool = club.players.filter((p) =>
-        !entered.has(p.name) && !appeared.has(p.name) && !(teamCards.expelledAt.get(p.name) <= minute));
-      const fallback = club.players.filter((p) => !entered.has(p.name) && !teamCards.expelledAt.has(p.name));
-      // Quem entra é reserva de verdade: o banco tem preferência sobre
-      // titular que ainda não apareceu no jogo.
-      const benchPool = pool.filter((p) => p.bench);
-      const player = pickWeighted(benchPool.length ? benchPool : pool.length ? pool : fallback.length ? fallback : club.players);
+      const pool = (club.benchPlayers ?? []).filter((p) => !entered.has(p.name));
+      const player = pickWeighted(pool.length ? pool : club.players);
       entered.add(player.name);
       return { minute, player: player.name, teamId: club.id };
     });
@@ -584,6 +603,8 @@ export function simulateMatch(homeId, awayId, userCtx) {
 
   return {
     home: homeId, away: awayId, homeGoals, awayGoals, events, cards, subs,
+    // Formações usadas (só os ids — o save não incha com os 22 nomes).
+    formations: { home: hf.id, away: af.id },
     stats: { home: hs, away: as },
     bestPlayer,
     goalkeeper,
