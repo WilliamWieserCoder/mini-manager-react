@@ -461,9 +461,14 @@ function computeDiscipline(results = []) {
   return { suspended, yellowSeries: series };
 }
 
-// Simula um jogo. Zebras frequentes: a diferença de força pesa pouco no xG,
-// cada time tem "forma do dia" e o xG tem piso e teto — favorito segue
-// favorito, mas o menor vence com regularidade.
+// Simula um jogo. Zebras frequentes (recalibrado a pedido do William em
+// 18/12/2026: "os times grandes ainda estão muito overpower, quero que
+// tropecem mais"): a diferença de força pesa pouco no xG (0,025 por ponto),
+// a "forma do dia" oscila bastante (±9) e o xG tem piso e teto. Medido em
+// simulação em massa, o menor força (Remo 66) contra o maior (Flamengo 90)
+// vence ~14% e empata ~21% (antes ~8%/~17%); grande contra pequeno vence
+// ~58% (antes ~67%). Favorito segue favorito e a tabela segue crível —
+// campeão típico com ~74 pontos —, mas o grande tropeça bem mais.
 export function simulateMatch(homeId, awayId, userCtx) {
   // Atualização 0.2: cada clube entra com formação e 11 titulares.
   // - Clube do jogador: formação e trocas manuais vêm do userCtx
@@ -506,15 +511,15 @@ export function simulateMatch(homeId, awayId, userCtx) {
     ?? (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
   const ht = tacticOf(homeId), at = tacticOf(awayId);
   const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 + (userCtx.fitness - 70) / 15 : 0);
-  const hStr = home.strength + bonusOf(homeId) + rand(-7, 7);
-  const aStr = away.strength + bonusOf(awayId) + rand(-7, 7);
+  const hStr = home.strength + bonusOf(homeId) + rand(-9, 9);
+  const aStr = away.strength + bonusOf(awayId) + rand(-9, 9);
   // Formação entra como ajuste pequeno de ataque/defesa (e o delta de
   // mexer no 11 automático, também pequeno e com teto): muda a leitura do
   // duelo sem virar botão de vitória.
   const hf = home.formation, af = away.formation;
-  let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.036 + ht.attack - at.defense
+  let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.025 + ht.attack - at.defense
     + hf.attack - af.defense + home.lineupDeltaXg - away.lineupDeltaXg / 2));
-  let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.036 + at.attack - ht.defense
+  let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.025 + at.attack - ht.defense
     + af.attack - hf.defense + away.lineupDeltaXg - home.lineupDeltaXg / 2));
 
   // Cartões primeiro, porque a expulsão muda o jogo: com um a menos pelo

@@ -3,6 +3,7 @@ import { teams as CLUBS, teamById } from "./data/teams.js";
 import { StandingsTable } from "./components/StandingsTable";
 import { ZoneLegend } from "./components/ZoneLegend";
 import { Crest } from "./components/Crest";
+import { LiveMatch } from "./components/LiveMatch";
 import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
@@ -191,9 +192,10 @@ function playRound() {
       patrimonio: Math.max(0, Number((season.patrimonio + revenue - 1.6).toFixed(1))),
       morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
       fitness: clamp(season.fitness + tactic.fitness + 5),
-      // Primeiro o resultado: mesmo nas rodadas de pausa (10/20/29), o
-      // relatório aparece normalmente; a decisão vem ao continuar dele.
-      phase: round >= 38 ? "final" : "report",
+      // Primeiro o resultado acontecendo no timer da partida (com sons);
+      // depois o relatório completo e só então, nas rodadas de pausa
+      // (10/20/29), a decisão de bastidores.
+      phase: "live",
       lastDecision: null,
     };
     setSeason(next);
@@ -303,7 +305,7 @@ function playRound() {
       <div className="faixa" aria-hidden="true"><span /><span /><span /></div>
       <section className="mobile-head m-only" style={{ "--club": club.color }}>
         <h1>Mini Manager <span className="title-club">Brasileirão</span></h1>
-        <p className="mobile-subtitle">{club.name} · {finished ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`}</p>
+        <p className="mobile-subtitle">{club.name} · {season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`}</p>
         <div className="season-progress" aria-label={`Progresso da temporada: ${season.round} de 38 rodadas jogadas`}>
           <span style={{ width: `${(season.round / 38) * 100}%` }} />
         </div>
@@ -322,7 +324,7 @@ function playRound() {
           <Crest club={club} size={52} />
           <div>
             <h1>{club.name}</h1>
-            <p>{finished ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · {myPosition}º lugar · {myRow.points} pts</p>
+            <p>{season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · {myPosition}º lugar · {myRow.points} pts</p>
           </div>
         </div>
         <div className="indicators">
@@ -361,6 +363,11 @@ function playRound() {
           <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
         ))}
       </nav>
+
+      {season.phase === "live" && lastMatch && (
+        <LiveMatch match={lastMatch} round={season.round}
+          onFinish={() => setSeason({ ...season, phase: season.round >= 38 ? "final" : "report" })} />
+      )}
 
       {tab === "jogo" && (
         <>
@@ -410,7 +417,7 @@ function playRound() {
               onContinue={() => setSeason({ ...season, phase: pendingDecision ? "decision" : "preview" })} />
           )}
 
-          {finished && (
+          {season.phase === "final" && (
             <section className="panel final">
               <h2>{myPosition === 1 ? "🏆 Campeão brasileiro!" : "Fim da temporada"}</h2>
               <p className="final-line">
