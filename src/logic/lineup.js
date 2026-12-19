@@ -117,6 +117,11 @@ const qualityOf = (p) => (p.bench ? 0.82 : 1) + Math.min(p.weight, 12) * 0.02;
 //   banco e não reaparece sozinho em outra vaga do mesmo setor. Troca
 //   inválida (suspenso, outro setor, nome que não existe, já escalado) é
 //   ignorada e a vaga volta ao automático — o save nunca quebra o jogo.
+// - Troca entre dois titulares (pedido do William: meia ↔ volante, ou
+//   qualquer par dos 11): overrides nos dois slots com { in, out, swap: true }.
+//   O marcador swap libera a regra de setor porque os dois já estão nos 11 —
+//   só trocam de vaga/função, a formação não muda. benchOut preserva quem já
+//   tinha saído numa troca anterior com o banco.
 // Retorna { formation, starters: [{ slot, player }], bench: [player],
 //           suspended: [player], deltaXg }.
 // `bench` são os disponíveis que ficaram fora do 11 (banco da partida).
@@ -138,7 +143,7 @@ export function buildLineup(club, formationId, unavailable = [], overrides = {})
   const manualIn = new Set(Object.values(overrides ?? {})
     .map((v) => (typeof v === "string" ? v : v?.in)).filter(Boolean));
   const swappedOut = new Set(Object.values(overrides ?? {})
-    .map((v) => (typeof v === "object" ? v?.out : null))
+    .flatMap((v) => (typeof v === "object" ? [v?.out, ...(v?.benchOut ?? [])] : []))
     .filter((name) => name && !manualIn.has(name)));
   const fillPool = pool.filter((p) => !swappedOut.has(p.name));
 
@@ -150,8 +155,10 @@ export function buildLineup(club, formationId, unavailable = [], overrides = {})
     const player = pool.find((p) => p.name === name);
     if (!player || used.has(player.name)) continue;
     // Mesmo setor da vaga — ou posição que a vaga aceita (alas do 3-5-2
-    // aceitam lateral, que é do setor de defesa).
-    if (sectorOf(player.pos) !== s.sector && !(ACCEPTS[s.accepts] ?? []).includes(player.pos)) continue;
+    // aceitam lateral, que é do setor de defesa). Exceção: troca entre dois
+    // titulares (swap: true) vale entre quaisquer vagas dos 11.
+    const isStarterSwap = typeof raw === "object" && raw?.swap === true;
+    if (!isStarterSwap && sectorOf(player.pos) !== s.sector && !(ACCEPTS[s.accepts] ?? []).includes(player.pos)) continue;
     chosen.set(s.key, player);
     used.add(player.name);
   }

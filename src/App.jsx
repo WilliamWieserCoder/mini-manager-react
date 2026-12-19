@@ -391,6 +391,20 @@ function playRound() {
                 hasOverrides={Object.keys(lineupOverrides).length > 0}
                 onFormation={(id) => { setSelectedSlot(null); setSeason({ ...season, formationId: id, lineupOverrides: {} }); }}
                 onSwap={(slotKey, name, outName) => { setSelectedSlot(null); setSeason({ ...season, formationId, lineupOverrides: { ...lineupOverrides, [slotKey]: { in: name, out: outName } } }); }}
+                onSwapStarters={(slotA, playerA, slotB, playerB) => {
+                  setSelectedSlot(null);
+                  // Troca de posição entre dois titulares: cada um ocupa a
+                  // vaga do outro, formação intacta. Quem já tinha saído
+                  // numa troca com o banco continua no banco (benchOut).
+                  const benchOut = [lineupOverrides[slotA]?.out, lineupOverrides[slotB]?.out,
+                    ...(lineupOverrides[slotA]?.benchOut ?? []), ...(lineupOverrides[slotB]?.benchOut ?? [])]
+                    .filter((name) => name && name !== playerA && name !== playerB);
+                  setSeason({ ...season, formationId, lineupOverrides: {
+                    ...lineupOverrides,
+                    [slotA]: { in: playerB, out: playerA, swap: true, benchOut },
+                    [slotB]: { in: playerA, out: playerB, swap: true, benchOut },
+                  } });
+                }}
                 onReset={() => { setSelectedSlot(null); setSeason({ ...season, formationId, lineupOverrides: {} }); }}
               />
               <h3>Escolha a tática</h3>
@@ -534,7 +548,7 @@ function playRound() {
 // titulares. O jogo monta o 11 automático (suspenso fora, reserva entra);
 // tocar num titular abre as opções de troca por reserva do mesmo setor.
 // A escolha fica salva na temporada e persiste entre rodadas.
-function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot, hasOverrides, onFormation, onSwap, onReset, suspended = [], injured = [], health = {} }) {
+function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot, hasOverrides, onFormation, onSwap, onSwapStarters, onReset, suspended = [], injured = [], health = {} }) {
   if (!lineup) return null;
   const formation = formationById(formationId);
   const bySlot = new Map(lineup.starters.map(({ slot, player }) => [slot.key, player]));
@@ -545,7 +559,8 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
       <h3>Escalação e formação <span className="version-badge">atualização 0.3</span></h3>
       <p className="hint">
         O jogo monta os 11 melhores disponíveis no {formation.label}. Toque num titular para trocar
-        por um reserva do mesmo setor. Suspenso e lesionado saem do time automaticamente — e quem
+        por um reserva do mesmo setor, ou toque em outro titular para os dois trocarem de posição
+        (ex.: meia ↔ volante). Suspenso e lesionado saem do time automaticamente — e quem
         joga toda rodada acumula desgaste e corre mais risco de lesão: rodízio é estratégia.
       </p>
       <div className="formation-picker" role="group" aria-label="Escolha a formação">
@@ -565,10 +580,18 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
                 if (!player) return null;
                 return (
                   <button key={slot.key}
-                    className={selectedSlot === slot.key ? "pitch-player selected" : "pitch-player"}
+                    className={selectedSlot === slot.key ? "pitch-player selected" : selected ? "pitch-player swap-target" : "pitch-player"}
                     aria-pressed={selectedSlot === slot.key}
-                    aria-label={`${slot.pos}: ${player.name}. Toque para trocar por um reserva do mesmo setor.`}
-                    onClick={() => setSelectedSlot(selectedSlot === slot.key ? null : slot.key)}>
+                    aria-label={selected && selectedSlot !== slot.key
+                      ? `${slot.pos}: ${player.name}. Toque para trocar de posição com ${selected.player.name}.`
+                      : `${slot.pos}: ${player.name}. Toque para trocar por um reserva do mesmo setor ou por outro titular.`}
+                    onClick={() => {
+                      if (selected && selectedSlot !== slot.key) {
+                        onSwapStarters(selected.slot.key, selected.player.name, slot.key, player.name);
+                      } else {
+                        setSelectedSlot(selectedSlot === slot.key ? null : slot.key);
+                      }
+                    }}>
                     <span className="pitch-pos">{slot.pos}</span>
                     <span className="pitch-name">{player.name}</span>
                     {wearOf(health, club.id, player.name) >= 55 && (
@@ -594,7 +617,7 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
           {selected ? (
             <div className="swap-box">
               <h4>Trocar {selected.player.name} ({selected.slot.pos})</h4>
-              <p className="hint">Reservas do setor {SECTOR_LABELS[selected.slot.sector].toLowerCase()} disponíveis:</p>
+              <p className="hint">Toque em outro titular no campo para os dois trocarem de posição, ou escolha um reserva do setor {SECTOR_LABELS[selected.slot.sector].toLowerCase()}:</p>
               {options.length === 0 ? (
                 <p className="hint">Nenhum reserva disponível neste setor.</p>
               ) : (

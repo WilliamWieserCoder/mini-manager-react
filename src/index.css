@@ -785,3 +785,5 @@ img { max-width: 100%; }
 .live-amarelo { color: #fde68a; }
 .live-substituicao { color: #cbd5e1; }
 .live-lesao { font-weight: 700; color: #fdba74; }
+
+.pitch-player.swap-target { outline: 2px dashed var(--theme-accent); outline-offset: 2px; }
