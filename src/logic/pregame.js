@@ -290,7 +290,7 @@ export function preMatchInfo({ fixture, table, results, round }) {
     ]);
   } else if (topZone(homePos) && topZone(awayPos) && played >= 5) {
     stakes = pick([
-      "Duelo direto na parte de cima: os dois estão na zona da Libertadores e quem vencer ganha fôlego na briga pelo topo.",
+      "Duelo direto na parte de cima: os dois estão na zona da Libertadores e quem vencer ganha força na briga pelo topo.",
       "Confronto de G5: vencer aqui é abrir distância de um rival direto na corrida continental.",
     ]);
   } else if (dropZone(homePos) && dropZone(awayPos) && played >= 5) {

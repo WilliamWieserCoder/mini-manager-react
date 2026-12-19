@@ -5,7 +5,7 @@ import { ZoneLegend } from "./components/ZoneLegend";
 import { Crest } from "./components/Crest";
 import { LiveMatch } from "./components/LiveMatch";
 import {
-  TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
+  TACTICS, DECISIONS, DECISIONS_ENABLED, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
   disciplineForNextRound, disciplineStateForNextRound,
   medicalStateForNextRound, updateHealth, wearOf, wearLabel,
@@ -32,7 +32,7 @@ function freshSeason(clubId) {
   const club = teamById[clubId];
   return {
     clubId, round: 0, table: emptyTable(), results: [], fixtures: buildFixtures(),
-    patrimonio: initialPatrimonio(club), morale: 65, fitness: 85, bonus: 0,
+    patrimonio: initialPatrimonio(club), morale: 65, bonus: 0,
     tacticId: "equilibrio", phase: "preview", decisionDone: [], archived: false,
     // 0.2: formação inicial é a padrão do clube; trocas manuais começam vazias.
     formationId: defaultFormationFor(clubId), lineupOverrides: {},
@@ -63,7 +63,18 @@ function applyTheme(club) {
 }
 
 export default function App() {
-  const [season, setSeason] = useState(() => load(SAVE_KEY, null));
+  const [season, setSeason] = useState(() => {
+    const saved = load(SAVE_KEY, null);
+    // Save antigo trazia um campo de condição do elenco já removido:
+    // descarta na leitura para ele não voltar ao save nem à interface.
+    if (saved && typeof saved === "object") {
+      delete saved.fitness;
+      // Save parado numa decisão das pausas (desligadas por enquanto):
+      // segue direto para a próxima rodada, sem travar.
+      if (!DECISIONS_ENABLED && saved.phase === "decision") saved.phase = "preview";
+    }
+    return saved;
+  });
   const [history, setHistory] = useState(() => load(HISTORY_KEY, []));
   const [tab, setTab] = useState("jogo");
   const [copied, setCopied] = useState(false);
@@ -97,7 +108,7 @@ export default function App() {
   const finished = season?.round >= 38;
   // Pausa de bastidores aguardando: a rodada já foi jogada e o resultado
   // aparece primeiro; a decisão só entra quando ele continua do relatório.
-  const pendingDecision = season && !finished && DECISIONS[season.round]
+  const pendingDecision = DECISIONS_ENABLED && season && !finished && DECISIONS[season.round]
     && !(season.decisionDone ?? []).includes(season.round)
     ? DECISIONS[season.round] : null;
   // 0.2 — escalação e formação. Save antigo (sem os campos) entra com a
@@ -183,7 +194,7 @@ function playRound() {
     }
     const ctx = {
       clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale,
-      fitness: season.fitness, unavailable,
+      unavailable,
       formationId, lineupOverrides,
       // 0.3: desgaste atual e quantos lesionados cada clube já tem (teto).
       health: season.health ?? {},
@@ -213,11 +224,9 @@ function playRound() {
     const health = updateHealth(season.health ?? {}, matches, { clubId: season.clubId, tacticId: season.tacticId });
     for (const m of matches) delete m.starters;
     const next = {
-      health,
-      ...season, table, results: [...season.results, matches], round,
+      ...season, health, table, results: [...season.results, matches], round,
       patrimonio: Math.max(0, Number((season.patrimonio + revenue - 1.6).toFixed(1))),
       morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
-      fitness: clamp(season.fitness + tactic.fitness + 5),
       // Primeiro o resultado acontecendo no timer da partida (com sons);
       // depois o relatório completo e só então, nas rodadas de pausa
       // (10/20/29), a decisão de bastidores.
@@ -302,7 +311,7 @@ function playRound() {
             <p>Você é o treinador de um dos 20 clubes da Série A. São <strong>38 rodadas</strong>, ida e volta, contra todos os adversários oficiais.</p>
             <ol>
               <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1 ou 3-5-2) e ajuste os titulares trocando por reservas do mesmo setor.</li>
-              <li><strong>Cuide do patrimônio, da moral e do fôlego</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora), então rodízio importa. E tome decisões de bastidores na janela, no returno e na reta final.</li>
+              <li><strong>Cuide do patrimônio e da moral</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora), então rodízio importa.</li>
               <li><strong>Some pontos e suba na tabela:</strong> o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos são rebaixados. A missão muda conforme o tamanho do clube.</li>
             </ol>
             <p className="hint">Você pode trocar de clube até jogar a 1ª rodada. A temporada salva automaticamente neste aparelho.</p>
@@ -342,7 +351,7 @@ function playRound() {
       {/* Depois de ver o resultado e continuar do relatório, a decisão de
           bastidores mora no topo, com destaque: logo abaixo do
           cabeçalho/indicadores e antes do menu de abas, no mobile e no PC. */}
-      {(season.phase === "decision" || (season.phase === "preview" && pendingDecision)) && DECISIONS[season.round] && (
+      {DECISIONS_ENABLED && (season.phase === "decision" || (season.phase === "preview" && pendingDecision)) && DECISIONS[season.round] && (
         <section className="panel decision" style={{ "--club": club.color }} aria-label={`Decisão de bastidores: ${DECISIONS[season.round].title}`}>
           <p className="decision-eyebrow">⏸️ Pausa no campeonato · decisão pendente</p>
           <h2>🗞️ Bastidores: {DECISIONS[season.round].title}</h2>
@@ -423,7 +432,7 @@ function playRound() {
             </section>
           )}
 
-          {season.phase === "decision" && lastMatch && (
+          {DECISIONS_ENABLED && season.phase === "decision" && lastMatch && (
             <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} history={clubHistory(season.results.slice(0, -1), season.clubId)}
               continueLabel={null} onContinue={null} />
           )}
@@ -539,7 +548,7 @@ function playRound() {
         )}
         <span className="saved-note">Temporada salva automaticamente neste aparelho.</span>
       </div>
-      <Footer info={`${club.name} · ${season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · ${myPosition}º lugar · ${myRow.points} pts · Patrimônio ${money(season.patrimonio)} · Moral ${season.morale} · Fôlego ${season.fitness} · Força do elenco ${club.strength + season.bonus}`} />
+      <Footer info={`${club.name} · ${season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · ${myPosition}º lugar · ${myRow.points} pts · Patrimônio ${money(season.patrimonio)} · Moral ${season.morale} · Força do elenco ${club.strength + season.bonus}`} />
     </main>
   );
 }

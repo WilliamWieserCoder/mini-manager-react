@@ -153,7 +153,7 @@ export function matchNarrative(match, context = {}) {
     if (lateWinner && opening.includes(lateWinner.scorer)) mentioned.add(lateWinner);
   } else if (classic && total >= 4) {
     opening = pick([
-      `Que ${classic}, senhoras e senhores! ${scoreText}, num jogo que teve de tudo e deixou a torcida sem fôlego até o apito final.`,
+      `Que ${classic}, senhoras e senhores! ${scoreText}, num jogo que teve de tudo e deixou a torcida sem ar até o apito final.`,
       `Clássico é clássico — e esse ${classic} entregou tudo: ${scoreText}, com emoção do primeiro ao último minuto.`,
       `Quem gosta de futebol saiu de alma lavada desse ${classic}: ${scoreText}, ${plural(total, "gol", "gols")} e uma rivalidade que pegou fogo em campo.`,
       `Noite de ${classic} daquelas para guardar: ${scoreText}, com os dois lados se recusando a aceitar a derrota.`,
@@ -216,7 +216,7 @@ export function matchNarrative(match, context = {}) {
     ]);
   } else if (total === 0) {
     opening = pick([
-      `Zero a zero de tirar o fôlego: ${home.name} e ${away.name} travaram um duelo de defesas, com chances dos dois lados e os goleiros trabalhando dobrado.`,
+      `Zero a zero de tirar o ar: ${home.name} e ${away.name} travaram um duelo de defesas, com chances dos dois lados e os goleiros trabalhando dobrado.`,
       `Placar em branco, mas longe de ser jogo morno: ${home.name} e ${away.name} se anularam num 0 a 0 de muita entrega e pouca pontaria.`,
       `Faltou o gol, sobrou tensão: ${home.name} e ${away.name} ficaram no 0 a 0, num jogo em que cada ataque parecia o último.`,
       `Os goleiros foram os protagonistas do 0 a 0 entre ${home.name} e ${away.name} — quando a bola não entra, quem brilha é quem defende.`,
@@ -233,7 +233,7 @@ export function matchNarrative(match, context = {}) {
       `${scoreText} — empate movimentado, com os dois times buscando a vitória até o último lance.`,
       `Ninguém merecia perder, e ninguém perdeu: ${scoreText}, num confronto equilibrado do início ao fim.`,
       equalizers >= 2
-        ? `O placar mudou de dono o jogo inteiro até fechar em ${hg} a ${ag}: ${home.name} e ${away.name} protagonizaram um empate de tirar o fôlego.`
+        ? `O placar mudou de dono o jogo inteiro até fechar em ${hg} a ${ag}: ${home.name} e ${away.name} protagonizaram um empate de tirar o ar.`
         : `Empate justo no fim das contas: ${scoreText}, com ${home.name} e ${away.name} se alternando no domínio da partida.`,
     ]);
   } else if (favoriteStumble) {
