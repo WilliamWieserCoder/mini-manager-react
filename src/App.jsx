@@ -303,36 +303,15 @@ function playRound() {
   return (
     <main className="app-main">
       <div className="faixa" aria-hidden="true"><span /><span /><span /></div>
-      <section className="mobile-head m-only" style={{ "--club": club.color }}>
-        <h1>Mini Manager <span className="title-club">Brasileirão</span></h1>
-        <p className="mobile-subtitle">{club.name} · {season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`}</p>
-        <div className="season-progress" aria-label={`Progresso da temporada: ${season.round} de 38 rodadas jogadas`}>
-          <span style={{ width: `${(season.round / 38) * 100}%` }} />
-        </div>
-        <p className="saved-line">Temporada salva automaticamente neste aparelho.</p>
-        <div className="mobile-stats">
-          <span>Posição<strong>{myPosition}º</strong></span>
-          <span>Pontos<strong>{myRow.points}</strong></span>
-          <span>Patrimônio<strong>{money(season.patrimonio)}</strong></span>
-          <span>Moral<strong>{season.morale}</strong></span>
-          <span>Fôlego<strong>{season.fitness}</strong></span>
-          <span>Força do elenco<strong>{club.strength + season.bonus}</strong></span>
-        </div>
-      </section>
-      <header className="topbar" style={{ "--club": club.color }}>
-        <div className="topbar-club">
-          <Crest club={club} size={52} />
-          <div>
-            <h1>{club.name}</h1>
-            <p>{season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · {myPosition}º lugar · {myRow.points} pts</p>
-          </div>
-        </div>
-        <div className="indicators">
-          <span>Patrimônio<strong>{money(season.patrimonio)}</strong></span>
-          <span>Moral<strong>{season.morale}</strong></span>
-          <span>Fôlego<strong>{season.fitness}</strong></span>
-        </div>
-      </header>
+      {/* Menu de abas no topo: só ele em cima, conteúdo logo abaixo.
+          Título e indicadores da temporada moram no rodapé. As abas ficam
+          clicáveis em qualquer fase (inclusive no fim de jogo/relatório),
+          para consultar a tabela antes de confirmar. */}
+      <nav className="tabs" ref={tabsRef} aria-label="Seções do jogo">
+        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["elenco", "Elenco"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
+          <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
+        ))}
+      </nav>
 
       {/* Depois de ver o resultado e continuar do relatório, a decisão de
           bastidores mora no topo, com destaque: logo abaixo do
@@ -358,15 +337,11 @@ function playRound() {
         </section>
       )}
 
-      <nav className="tabs" ref={tabsRef} aria-label="Seções do jogo">
-        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["elenco", "Elenco"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
-          <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
-        ))}
-      </nav>
-
       {season.phase === "live" && lastMatch && (
-        <LiveMatch match={lastMatch} round={season.round} clubId={season.clubId}
-          onFinish={() => setSeason({ ...season, phase: season.round >= 38 ? "final" : "report" })} />
+        <div className="live-wrap" hidden={tab !== "jogo"}>
+          <LiveMatch match={lastMatch} round={season.round} clubId={season.clubId}
+            onFinish={() => setSeason({ ...season, phase: season.round >= 38 ? "final" : "report" })} />
+        </div>
       )}
 
       {tab === "jogo" && (
@@ -520,7 +495,7 @@ function playRound() {
         )}
         <span className="saved-note">Temporada salva automaticamente neste aparelho.</span>
       </div>
-      <Footer />
+      <Footer info={`${club.name} · ${season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · ${myPosition}º lugar · ${myRow.points} pts · Patrimônio ${money(season.patrimonio)} · Moral ${season.morale} · Fôlego ${season.fitness} · Força do elenco ${club.strength + season.bonus}`} />
     </main>
   );
 }
@@ -608,10 +583,11 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
   );
 }
 
-function Footer() {
+function Footer({ info }) {
   return (
     <footer>
       <ZoneLegend className="footer-legend" />
+      {info && <p className="footer-info">{info}</p>}
       <p>Mini Manager Brasileirão — jogo de fã, sem afiliação com clubes ou federações. Escudos e nomes pertencem aos seus donos.</p>
       <p className="signature">Criado por <strong>WilliamWieserCoder</strong></p>
       <p className="signature-links">

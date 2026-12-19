@@ -34,14 +34,15 @@ body::before {
     color-mix(in srgb, var(--theme-1) 7%, transparent) 0 110px,
     transparent 110px 220px);
 }
-main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 40px; }
+main { max-width: 1080px; margin: 0 auto; padding: 14px 16px 40px; }
 h1 { margin: 0; font-size: clamp(26px, 5vw, 40px); }
 h2 { margin: 0 0 14px; font-size: 22px; }
 h3 { margin: 20px 0 10px; }
 button { font: inherit; cursor: pointer; }
 button:disabled { opacity: .45; cursor: not-allowed; }
 
-.hero { text-align: center; margin-bottom: 24px; }
+.hero { text-align: center; margin-bottom: 16px; }
+.hero h1 { font-size: clamp(26px, 4vw, 34px); }
 .eyebrow { text-transform: uppercase; letter-spacing: .18em; color: #facc15; font-weight: 700; font-size: 13px; }
 .intro {
   text-align: left; max-width: 760px; margin: 18px auto 0;
@@ -322,6 +323,8 @@ tr.row-highlight { background: color-mix(in srgb, var(--theme-accent) 20%, trans
 
 footer { text-align: center; color: #94a3b8; font-size: 13px; border-top: 3px solid; border-image: linear-gradient(90deg, var(--theme-1), var(--theme-accent), var(--theme-2)) 1; padding-top: 16px; }
 footer .signature { font-size: 15px; }
+.footer-info { color: #cbd5e1; font-size: 13.5px; margin: 0 0 8px; }
+.live-wrap[hidden] { display: none !important; }
 footer .signature strong { color: var(--theme-accent-soft); }
 
 /* ===== Mobile: réplica do layout do Mini Manager original =====
@@ -346,7 +349,7 @@ img { max-width: 100%; }
       #06121f;
     background-attachment: fixed;
   }
-  main { padding: 18px 14px 28px; }
+  main { padding: 10px 14px 28px; }
   .app-main, .choose-main { display: flex; flex-direction: column; }
   h1, h2, h3, .club-card strong, .prematch-side strong, .score-big > div strong,
   .big-score, .mobile-stats strong, .final-stats strong, .cal-score,
@@ -360,7 +363,7 @@ img { max-width: 100%; }
   /* Faixa colorida no topo: 3 terços nas cores do clube */
   .faixa {
     display: flex; height: 10px; border-radius: 99px; overflow: hidden;
-    margin-bottom: 16px; flex: none;
+    margin-bottom: 10px; flex: none;
   }
   .faixa span { flex: 1; }
   .faixa span:nth-child(1) { background: var(--theme-1); }
@@ -383,13 +386,11 @@ img { max-width: 100%; }
      (quando houver, com destaque), menu de abas no topo, conteúdo da aba
      logo abaixo, apagar, rodapé. */
   .app-main .faixa { order: 0; }
-  .app-main .mobile-head { order: 1; }
-  .app-main .topbar { display: none; }
+  .app-main .tabs { order: 1; }
   .app-main > .panel.decision { order: 2; }
-  .app-main .tabs { order: 3; }
-  .app-main > .panel, .app-main > section.panel { order: 4; }
-  .app-main .danger-zone { order: 5; }
-  .app-main footer { order: 6; }
+  .app-main > .panel, .app-main > section.panel, .app-main .live-wrap { order: 3; }
+  .app-main .danger-zone { order: 4; }
+  .app-main footer { order: 5; }
   .panel.decision {
     border: 2px solid var(--theme-accent); border-radius: 20px;
     background: linear-gradient(160deg, color-mix(in srgb, var(--theme-accent) 26%, rgba(6, 18, 31, .94)), color-mix(in srgb, var(--theme-2) 20%, rgba(6, 18, 31, .94)));
@@ -400,7 +401,7 @@ img { max-width: 100%; }
   /* Título, subtítulo, progresso, salvamento e stats 3x2 */
   .mobile-head { display: block; margin-bottom: 14px; }
   .mobile-head h1, .hero h1 {
-    font-size: 40px; line-height: 1.02; text-transform: uppercase; letter-spacing: .01em;
+    font-size: 32px; line-height: 1.02; text-transform: uppercase; letter-spacing: .01em;
   }
   .title-club { color: var(--theme-accent-soft); }
   .mobile-subtitle { font-size: 16px; color: #cbd5e1; margin: 6px 0 12px; }
@@ -624,7 +625,7 @@ img { max-width: 100%; }
 
 @media (max-width: 640px) {
   .club-grid { grid-template-columns: repeat(2, 1fr); }
-  .mobile-head h1, .hero h1 { font-size: 36px; }
+  .mobile-head h1, .hero h1 { font-size: 30px; }
 }
 
 @media (max-width: 560px) {
@@ -640,7 +641,7 @@ img { max-width: 100%; }
       calc(22px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
   }
   .panel { padding: 16px 14px; }
-  .mobile-head h1, .hero h1 { font-size: 34px; }
+  .mobile-head h1, .hero h1 { font-size: 28px; }
   .mobile-stats { gap: 8px; }
   .mobile-stats span { padding: 9px 10px; }
   .club-card .crest, .club-card .crest-fallback { width: 58px; height: 58px; border-radius: 16px; }
