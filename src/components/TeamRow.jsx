@@ -13,7 +13,7 @@ export function TeamRow({ position, team, highlight }) {
   return (
     <tr className={`${zone} ${highlight ? "row-highlight" : ""}`}>
       <td>{position}</td>
-      <td className="club-cell"><Crest club={club} size={24} /><span>{club.name}</span></td>
+      <td className="club-cell"><Crest club={club} size={24} /><span>{club.tableName ?? club.name}</span></td>
       <td><strong>{team.points}</strong></td>
       <td>{played}</td><td>{team.wins}</td><td>{team.draws}</td><td>{team.losses}</td>
       <td className="col-gp">{team.gf}</td><td className="col-gc">{team.ga}</td><td>{gd > 0 ? `+${gd}` : gd}</td>

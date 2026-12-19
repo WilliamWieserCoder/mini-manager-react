@@ -1105,7 +1105,7 @@ function PlayerList({ title, rows, field, suffix }) {
             <li key={`${p.teamId}-${p.name}`}>
               <span>{i + 1}.</span>
               <Crest club={teamById[p.teamId]} size={22} />
-              <span className="player-name">{p.name} <small>({teamById[p.teamId].name})</small></span>
+              <span className="player-name">{p.name} <small>({teamById[p.teamId].tableName ?? teamById[p.teamId].name})</small></span>
               <strong>{p[field]} {suffix}</strong>
             </li>
           ))}
