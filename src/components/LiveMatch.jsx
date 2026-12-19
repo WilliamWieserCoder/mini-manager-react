@@ -5,6 +5,7 @@ import { buildTimeline, scoreAtMinute, soundForEvent } from "../logic/live.js";
 import { playBoo, playGoalCheer, playWhistle } from "../logic/sounds.js";
 
 const SOUND_KEY = "mini-manager-som";
+const SPEED_KEY = "mini-manager-velocidade";
 const SPEEDS = [1, 2, 4];
 
 // Timer da partida: relógio acelerado de 0' a 90' (~27s no normal)
@@ -17,7 +18,12 @@ export function LiveMatch({ match, round, clubId, onFinish }) {
   const timeline = useMemo(() => buildTimeline(match), [match]);
   const [minute, setMinute] = useState(0);
   const [paused, setPaused] = useState(false);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem(SPEED_KEY));
+      return SPEEDS.includes(saved) ? saved : 1;
+    } catch { return 1; }
+  });
   const [sound, setSound] = useState(() => {
     try { return localStorage.getItem(SOUND_KEY) !== "off"; } catch { return true; }
   });
@@ -40,6 +46,11 @@ export function LiveMatch({ match, round, clubId, onFinish }) {
   useEffect(() => {
     try { localStorage.setItem(SOUND_KEY, sound ? "on" : "off"); } catch { /* preferência não salva */ }
   }, [sound]);
+
+  // Velocidade lembrada entre partidas: trocar uma vez basta.
+  useEffect(() => {
+    try { localStorage.setItem(SPEED_KEY, String(speed)); } catch { /* preferência não salva */ }
+  }, [speed]);
 
   function fireSounds(nextMinute) {
     for (const event of timeline) {
