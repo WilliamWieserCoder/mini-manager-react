@@ -1,5 +1,5 @@
 import { teams as CLUBS, teamById, posGroup } from "../data/teams.js";
-import { buildLineup, defaultFormationFor, formationById } from "./lineup.js";
+import { buildLineup, defaultFormationFor, formationById, sectorOf } from "./lineup.js";
 
 export const TACTICS = [
   { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás.", attack: 0.32, defense: -0.16, fitness: -7, morale: 2, cost: 0.4 },
@@ -110,14 +110,22 @@ function pickWeighted(players, exclude, benchFactor = 1) {
 // Eventos de gol respeitando as expulsões: quem já foi expulso (segundo
 // amarelo ou vermelho direto) não marca nem assiste depois de sair. Quem
 // é expulso mais tarde pode ter participado antes, normalmente.
-function matchEvents(club, goals, expelledAt = new Map()) {
+function matchEvents(club, goals, expelledAt = new Map(), injuredAt = new Map(), injurySubs = []) {
   const events = [];
   const minutes = new Set();
   for (let i = 0; i < goals; i++) {
     let minute = ri(2, 90);
     while (minutes.has(minute)) minute = ri(2, 90);
     minutes.add(minute);
-    const eligible = club.players.filter((p) => !(expelledAt.get(p.name) <= minute));
+    // Goleiro não faz gol em jogada normal nem dá assistência (correção
+    // pedida pelo William: goleiro marcando "do nada" quebra a imersão;
+    // o motor não tem evento de pênalti distinto). Expulso e lesionado
+    // não participam depois de sair; quem entrou no lugar do lesionado
+    // só participa depois de entrar.
+    const eligible = club.players.filter((p) => p.pos !== "GOL"
+      && !(expelledAt.get(p.name) <= minute)
+      && !(injuredAt.get(p.name) <= minute)
+      && !injurySubs.some((sub) => sub.name === p.name && minute < sub.minute));
     // Reserva entra no segundo tempo: participa de gol, mas com bem menos
     // minutos que o titular — o protagonismo segue dos principais nomes.
     const scorer = pickWeighted(eligible.length ? eligible : club.players, undefined, 0.35);
@@ -140,7 +148,7 @@ function yellowCount() {
   const roll = Math.random();
   return roll < 0.08 ? 0 : roll < 0.3 ? 1 : roll < 0.62 ? 2 : roll < 0.85 ? 3 : roll < 0.96 ? 4 : 5;
 }
-function matchCards(club) {
+function matchCards(club, injuredAt = new Map(), injurySubs = []) {
   const planned = [];
   for (let i = 0, n = yellowCount(); i < n; i++) planned.push({ minute: ri(5, 90), type: "amarelo" });
   if (Math.random() < 0.04) planned.push({ minute: ri(15, 90), type: "vermelho" });
@@ -149,8 +157,10 @@ function matchCards(club) {
   const cards = [];
   const yellowed = new Set();
   const expelledAt = new Map();
-  const pickCardPlayer = () => {
-    const pool = club.players.filter((p) => !expelledAt.has(p.name));
+  const pickCardPlayer = (minute) => {
+    const pool = club.players.filter((p) => !expelledAt.has(p.name)
+      && !(injuredAt.get(p.name) <= minute)
+      && !injurySubs.some((sub) => sub.name === p.name && minute < sub.minute));
     // Reserva joga menos minutos: leva cartão com bem menos frequência,
     // mas pode ser amarelado/expulso entrando no segundo tempo.
     const weightOf = (p) => (CARD_PROPENSITY[p.pos] ?? 0.8) * (p.bench ? 0.22 : 1) * (yellowed.has(p.name) ? 0.22 : 1);
@@ -161,7 +171,7 @@ function matchCards(club) {
   };
 
   for (const plan of planned) {
-    const player = pickCardPlayer();
+    const player = pickCardPlayer(plan.minute);
     if (!player) break;
     if (plan.type === "amarelo" && yellowed.has(player.name)) {
       // Segundo amarelo = expulsão: os dois cartões aparecem na linha do
@@ -461,6 +471,120 @@ function computeDiscipline(results = []) {
   return { suspended, yellowSeries: series };
 }
 
+
+// Atualização 0.3 — lesões e desgaste (formato aprovado pelo William).
+// Regra de ouro: ninguém fica o campeonato inteiro fora. Leve 1–2 rodadas,
+// moderada 3–5, grave 6–8 (rara, teto absoluto 8) e nada transborda para
+// a temporada seguinte. Frequência calibrada em simulação em massa para
+// ~1 lesão a cada 3–5 partidas do clube, maioria leve, no máximo 1 por
+// clube por partida e teto de lesionados simultâneos por elenco — lesão é
+// tempero, não festival de desfalque. O desgaste (0–100 por jogador, salvo
+// na temporada) sobe jogando, cai descansando, aumenta o risco de lesão e
+// derruba um pouquinho o rendimento de quem está no limite (teto pequeno).
+export const MAX_INJURED_PER_CLUB = 4;
+const INJURY_DETAILS = [
+  "sente a coxa", "sente o joelho", "sente a panturrilha",
+  "sente o tornozelo", "sente o adutor", "sente as costas",
+];
+const INJURY_RISK_BY_POS = { GOL: 0.35, LD: 1, ZAG: 0.9, LE: 1, VOL: 1.05, MEI: 1.1, PON: 1.2, ATA: 1.15, DEF: 0.95 };
+
+export function wearOf(health, clubId, name) {
+  return health?.[clubId]?.[name] ?? 0;
+}
+export const wearLabel = (wear) =>
+  wear >= 75 ? "no limite" : wear >= 55 ? "cansado" : wear >= 30 ? "desgastado" : "descansado";
+
+// Estado médico para a próxima rodada, derivado das lesões guardadas nos
+// resultados (sem campo novo além do evento): quem ainda está fora, com
+// gravidade, rodadas restantes e rodada de volta; e quem volta justamente
+// na próxima rodada. Save 0.2 (sem lesões nos resultados) entra saudável.
+export function medicalStateForNextRound(results = []) {
+  const played = (results ?? []).length;
+  const injured = {};
+  const returning = {};
+  (results ?? []).forEach((roundMatches, roundIndex) => {
+    for (const match of roundMatches ?? []) {
+      for (const inj of match.injuries ?? []) {
+        const missed = played - (roundIndex + 1); // rodadas já cumpridas fora
+        const remaining = inj.roundsOut - missed;
+        const entry = {
+          name: inj.player, severity: inj.severity, roundsOut: inj.roundsOut,
+          remaining: Math.max(0, remaining), returnRound: roundIndex + 2 + inj.roundsOut,
+        };
+        if (remaining > 0) (injured[inj.teamId] ??= []).push(entry);
+        else if (remaining === 0 && missed > 0) (returning[inj.teamId] ??= []).push(entry);
+      }
+    }
+  });
+  return { injured, returning };
+}
+
+// Atualiza o desgaste depois de uma rodada: titular acumula, quem entrou
+// no segundo tempo acumula menos, quem não jogou (rodízio, banco, suspenso
+// ou lesionado) recupera. Pressão total desgasta mais o clube do jogador;
+// base e ousadia poupa. Retorna um objeto novo (save antigo sem o campo
+// entra com todo mundo descansado).
+export function updateHealth(health, matches, userCtx = null) {
+  const next = JSON.parse(JSON.stringify(health ?? {}));
+  for (const match of matches ?? []) {
+    for (const clubId of [match.home, match.away]) {
+      const club = teamById[clubId];
+      if (!club) continue;
+      const starters = new Set(match.starters?.[clubId === match.home ? "home" : "away"] ?? []);
+      const entered = new Set([
+        ...(match.subs ?? []).filter((sub) => sub.teamId === clubId).map((sub) => sub.player),
+        ...(match.injuries ?? []).filter((inj) => inj.teamId === clubId && inj.subIn).map((inj) => inj.subIn),
+      ]);
+      let gain = 14;
+      if (userCtx && clubId === userCtx.clubId) {
+        if (userCtx.tacticId === "pressao") gain = 20;
+        else if (userCtx.tacticId === "base") gain = 7;
+      }
+      next[clubId] ??= {};
+      for (const player of club.players) {
+        const wear = next[clubId][player.name] ?? 0;
+        const delta = starters.has(player.name) ? gain : entered.has(player.name) ? 7 : -40;
+        next[clubId][player.name] = Math.max(0, Math.min(100, wear + delta));
+      }
+    }
+  }
+  return next;
+}
+
+// Sorteia no máximo uma lesão por clube na partida. O risco do clube sobe
+// com o desgaste médio dos titulares; a vítima é sorteada pesando posição
+// e desgaste individual. Quem entra é o melhor reserva disponível do mesmo
+// setor (goleiro reserva se o lesionado for o goleiro).
+function rollInjury(club, health, injuredCount) {
+  if (injuredCount >= MAX_INJURED_PER_CLUB) return null;
+  const starters = club.players;
+  const avgWear = starters.reduce((sum, p) => sum + wearOf(health, club.id, p.name), 0) / Math.max(1, starters.length);
+  const chance = Math.min(0.38, 0.17 * (0.85 + avgWear / 100));
+  if (Math.random() >= chance) return null;
+  const weightOf = (p) => (INJURY_RISK_BY_POS[p.pos] ?? 1) * (0.6 + wearOf(health, club.id, p.name) / 60);
+  const total = starters.reduce((sum, p) => sum + weightOf(p), 0);
+  let roll = Math.random() * total;
+  let victim = starters[starters.length - 1];
+  for (const p of starters) { roll -= weightOf(p); if (roll <= 0) { victim = p; break; } }
+  const sevRoll = Math.random();
+  const severity = sevRoll < 0.65 ? "leve" : sevRoll < 0.92 ? "moderada" : "grave";
+  const roundsOut = severity === "leve" ? ri(1, 2) : severity === "moderada" ? ri(3, 5) : ri(6, 8);
+  const bench = club.benchPlayers ?? [];
+  const byQuality = (a, b) => (b.weight - a.weight);
+  const subIn = victim.pos === "GOL"
+    ? bench.filter((p) => p.pos === "GOL").sort(byQuality)[0]
+    : bench.filter((p) => p.pos === victim.pos).sort(byQuality)[0]
+      ?? bench.filter((p) => p.pos !== "GOL" && sectorOf(p.pos) === sectorOf(victim.pos)).sort(byQuality)[0]
+      ?? bench.filter((p) => p.pos !== "GOL").sort(byQuality)[0];
+  return {
+    minute: ri(5, 88), player: victim.name, teamId: club.id,
+    severity, roundsOut,
+    detail: INJURY_DETAILS[ri(0, INJURY_DETAILS.length - 1)],
+    subIn: subIn?.name ?? null,
+    subPlayer: subIn ?? null,
+  };
+}
+
 // Simula um jogo. Zebras frequentes (recalibrado a pedido do William em
 // 18/12/2026: "os times grandes ainda estão muito overpower, quero que
 // tropecem mais"): a diferença de força pesa pouco no xG (0,025 por ponto),
@@ -522,12 +646,38 @@ export function simulateMatch(homeId, awayId, userCtx) {
   let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.025 + at.attack - ht.defense
     + af.attack - hf.defense + away.lineupDeltaXg - home.lineupDeltaXg / 2));
 
+  // 0.3: desgaste médio dos titulares derruba um pouquinho o ataque de
+  // quem está no limite (teto pequeno: sinal para rodar o elenco, não
+  // punição) e dá uma ajudinha ao adversário.
+  const avgWearOf = (club) =>
+    club.players.reduce((sum, p) => sum + wearOf(userCtx?.health, club.id, p.name), 0) / Math.max(1, club.players.length);
+  const wearPenalty = (club) => Math.max(0, (avgWearOf(club) - 55) / 45) * 0.07;
+  homeXg = Math.max(0.3, homeXg - wearPenalty(home) + wearPenalty(away) / 2);
+  awayXg = Math.max(0.25, awayXg - wearPenalty(away) + wearPenalty(home) / 2);
+
+  // 0.3: lesão sorteada antes dos eventos, para o lesionado não marcar,
+  // assistir nem levar cartão depois de sair — e quem entrou no lugar dele
+  // só participar depois de entrar. Vale igual para os dois lados e para
+  // todos os clubes da IA.
+  const homeInjury = rollInjury(home, userCtx?.health, userCtx?.injuredCount?.[homeId] ?? 0);
+  const awayInjury = rollInjury(away, userCtx?.health, userCtx?.injuredCount?.[awayId] ?? 0);
+  const injuries = [homeInjury, awayInjury].filter(Boolean)
+    .map(({ subPlayer: _subPlayer, ...inj }) => inj)
+    .sort((a, b) => a.minute - b.minute);
+  const withInjurySub = (club, injury) => injury?.subPlayer
+    ? { ...club, players: [...club.players, { ...injury.subPlayer, bench: true }] }
+    : club;
+  const homeEff = withInjurySub(home, homeInjury);
+  const awayEff = withInjurySub(away, awayInjury);
+  const injuredAtOf = (injury) => new Map(injury ? [[injury.player, injury.minute]] : []);
+  const injurySubsOf = (injury) => injury?.subIn ? [{ name: injury.subIn, minute: injury.minute }] : [];
+
   // Cartões primeiro, porque a expulsão muda o jogo: com um a menos pelo
   // resto da partida, o time cria menos e o adversário cria mais, em
   // proporção ao tempo restante. Vale igual para vermelho direto e para
   // expulsão por segundo amarelo.
-  const homeCards = matchCards(home);
-  const awayCards = matchCards(away);
+  const homeCards = matchCards(homeEff, injuredAtOf(homeInjury), injurySubsOf(homeInjury));
+  const awayCards = matchCards(awayEff, injuredAtOf(awayInjury), injurySubsOf(awayInjury));
   const disadvantage = (expelledAt) =>
     [...expelledAt.values()].reduce((s, minute) => s + (90 - minute) / 90, 0);
   const homeDown = disadvantage(homeCards.expelledAt);
@@ -572,42 +722,51 @@ export function simulateMatch(homeId, awayId, userCtx) {
   }
 
   const events = [
-    ...matchEvents(home, homeGoals, homeCards.expelledAt),
-    ...matchEvents(away, awayGoals, awayCards.expelledAt),
+    ...matchEvents(homeEff, homeGoals, homeCards.expelledAt, injuredAtOf(homeInjury), injurySubsOf(homeInjury)),
+    ...matchEvents(awayEff, awayGoals, awayCards.expelledAt, injuredAtOf(awayInjury), injurySubsOf(awayInjury)),
   ].sort((a, b) => a.minute - b.minute);
 
   // Substituição (0.2): quem entra vem do banco da partida — disponível,
   // fora do 11 e sem suspensão. Titular não "entra" de novo e suspenso
   // nunca aparece. O mesmo nome não entra duas vezes.
-  const subs = [home, away].flatMap((club) => {
-    const entered = new Set();
+  const subs = [[home, homeInjury], [away, awayInjury]].flatMap(([club, injury]) => {
+    const entered = new Set(injury?.subIn ? [injury.subIn] : []);
     return [ri(55, 70), ri(70, 85)].map((minute) => {
-      const pool = (club.benchPlayers ?? []).filter((p) => !entered.has(p.name));
-      const player = pickWeighted(pool.length ? pool : club.players);
+      // Goleiro reserva não entra como jogador de linha em substituição
+      // normal; ele só entra se o goleiro titular se lesionar/for expulso.
+      const pool = (club.benchPlayers ?? []).filter((p) => p.pos !== "GOL" && !entered.has(p.name));
+      const player = pickWeighted(pool.length ? pool : club.players.filter((p) => p.pos !== "GOL"));
       entered.add(player.name);
       return { minute, player: player.name, teamId: club.id };
     });
   });
-  const bestPlayer = chooseBestPlayer(home, away, homeGoals, awayGoals, events, cards, hs, as);
+  const bestPlayer = chooseBestPlayer(homeEff, awayEff, homeGoals, awayGoals, events, cards, hs, as);
 
   // Goleiro que mais agarrou na partida (nome real do elenco, posição GOL).
   // Se o titular foi expulso, quem fecha o jogo é o reserva — o destaque
   // não credita as defesas da partida inteira a quem saiu mais cedo.
-  const keeperOf = (club, expelledAt) => {
+  const keeperOf = (club, expelledAt, injury) => {
     const starter = club.players.find((p) => p.pos === "GOL");
-    if (starter && !expelledAt.has(starter.name)) return starter.name;
-    // Titular expulso (ou ausente): o reserva real assume o gol.
-    const reserve = club.players.find((p) => p.pos === "GOL" && p !== starter && !expelledAt.has(p.name));
+    const starterOut = starter && (expelledAt.has(starter.name) || injury?.player === starter.name);
+    if (starter && !starterOut) return starter.name;
+    // Titular expulso ou lesionado: quem entrou no lugar (ou o reserva
+    // real do elenco) assume o gol e leva o crédito das defesas.
+    if (injury?.player === starter?.name && injury?.subIn) return injury.subIn;
+    const reserve = (club.benchPlayers ?? []).find((p) => p.pos === "GOL" && !expelledAt.has(p.name))
+      ?? club.players.find((p) => p.pos === "GOL" && p !== starter && !expelledAt.has(p.name));
     return reserve?.name ?? `Goleiro reserva do ${club.name}`;
   };
   const keepers = [
-    { name: keeperOf(home, homeCards.expelledAt), teamId: home.id, saves: hs.saves },
-    { name: keeperOf(away, awayCards.expelledAt), teamId: away.id, saves: as.saves },
+    { name: keeperOf(home, homeCards.expelledAt, homeInjury), teamId: home.id, saves: hs.saves },
+    { name: keeperOf(away, awayCards.expelledAt, awayInjury), teamId: away.id, saves: as.saves },
   ].sort((a, b) => b.saves - a.saves);
   const goalkeeper = { ...keepers[0], otherSaves: keepers[1].saves, tied: keepers[0].saves === keepers[1].saves };
 
   return {
-    home: homeId, away: awayId, homeGoals, awayGoals, events, cards, subs,
+    home: homeId, away: awayId, homeGoals, awayGoals, events, cards, subs, injuries,
+    // Titulares da partida: usados só para atualizar o desgaste da rodada
+    // (o App remove antes de salvar, para o save não inchar).
+    starters: { home: home.players.map((p) => p.name), away: away.players.map((p) => p.name) },
     // Formações usadas (só os ids — o save não incha com os 22 nomes).
     formations: { home: hf.id, away: af.id },
     stats: { home: hs, away: as },

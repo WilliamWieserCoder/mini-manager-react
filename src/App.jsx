@@ -8,6 +8,7 @@ import {
   TACTICS, DECISIONS, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
   disciplineForNextRound, disciplineStateForNextRound,
+  medicalStateForNextRound, updateHealth, wearOf, wearLabel,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
 import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, SECTOR_LABELS } from "./logic/lineup.js";
@@ -35,6 +36,9 @@ function freshSeason(clubId) {
     tacticId: "equilibrio", phase: "preview", decisionDone: [], archived: false,
     // 0.2: formação inicial é a padrão do clube; trocas manuais começam vazias.
     formationId: defaultFormationFor(clubId), lineupOverrides: {},
+    // 0.3: desgaste por jogador de todos os clubes (save 0.2 sem o campo
+    // entra com todo mundo descansado e saudável).
+    health: {},
     lastDecision: null,
   };
 }
@@ -101,8 +105,15 @@ export default function App() {
   const formationId = season ? season.formationId ?? defaultFormationFor(season.clubId) : null;
   const lineupOverrides = season?.lineupOverrides ?? {};
   const disciplineNow = season ? disciplineForNextRound(season.results) : {};
+  // 0.3: lesionado sai do 11 igual ao suspenso; o estado médico é derivado
+  // das lesões guardadas nos resultados.
+  const medicalNow = season ? medicalStateForNextRound(season.results) : { injured: {}, returning: {} };
+  const myUnavailable = season
+    ? [...(disciplineNow[season.clubId] ?? []).map((d) => d.name),
+       ...(medicalNow.injured[season.clubId] ?? []).map((d) => d.name)]
+    : [];
   const myLineup = season && club
-    ? buildLineup(club, formationId, (disciplineNow[season.clubId] ?? []).map((d) => d.name), lineupOverrides)
+    ? buildLineup(club, formationId, myUnavailable, lineupOverrides)
     : null;
 
   // No mobile, cada troca de tela volta ao topo sozinha, como se a página
@@ -162,13 +173,23 @@ function playRound() {
     if (!season || finished || pendingDecision) return;
     const tactic = TACTICS.find((t) => t.id === season.tacticId);
     const discipline = disciplineForNextRound(season.results);
-    const unavailable = Object.fromEntries(
-      Object.entries(discipline).map(([clubId, list]) => [clubId, list.map((d) => d.name)]),
-    );
+    const medical = medicalStateForNextRound(season.results);
+    const unavailable = {};
+    for (const [clubId, list] of Object.entries(discipline)) {
+      unavailable[clubId] = list.map((d) => d.name);
+    }
+    for (const [clubId, list] of Object.entries(medical.injured)) {
+      unavailable[clubId] = [...(unavailable[clubId] ?? []), ...list.map((d) => d.name)];
+    }
     const ctx = {
       clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale,
       fitness: season.fitness, unavailable,
       formationId, lineupOverrides,
+      // 0.3: desgaste atual e quantos lesionados cada clube já tem (teto).
+      health: season.health ?? {},
+      injuredCount: Object.fromEntries(
+        Object.entries(medical.injured).map(([clubId, list]) => [clubId, list.length]),
+      ),
     };
     const matches = fixtures[season.round].map((m) => simulateMatch(m.home, m.away, ctx));
     let table = season.table;
@@ -187,7 +208,12 @@ function playRound() {
     const atHome = mine.home === season.clubId;
     const revenue = (atHome ? 2.4 : 1.1) + (result === "win" ? 1.2 : result === "draw" ? 0.5 : 0) - tactic.cost;
     const round = season.round + 1;
+    // 0.3: desgaste da rodada calculado com os titulares reais; depois os
+    // titulares saem dos resultados salvos para o save não inchar.
+    const health = updateHealth(season.health ?? {}, matches, { clubId: season.clubId, tacticId: season.tacticId });
+    for (const m of matches) delete m.starters;
     const next = {
+      health,
       ...season, table, results: [...season.results, matches], round,
       patrimonio: Math.max(0, Number((season.patrimonio + revenue - 1.6).toFixed(1))),
       morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
@@ -276,7 +302,7 @@ function playRound() {
             <p>Você é o treinador de um dos 20 clubes da Série A. São <strong>38 rodadas</strong>, ida e volta, contra todos os adversários oficiais.</p>
             <ol>
               <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1 ou 3-5-2) e ajuste os titulares trocando por reservas do mesmo setor.</li>
-              <li><strong>Cuide do patrimônio, da moral e do fôlego</strong> do elenco — e tome decisões de bastidores na janela, no returno e na reta final.</li>
+              <li><strong>Cuide do patrimônio, da moral e do fôlego</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora), então rodízio importa. E tome decisões de bastidores na janela, no returno e na reta final.</li>
               <li><strong>Some pontos e suba na tabela:</strong> o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos são rebaixados. A missão muda conforme o tamanho do clube.</li>
             </ol>
             <p className="hint">Você pode trocar de clube até jogar a 1ª rodada. A temporada salva automaticamente neste aparelho.</p>
@@ -350,7 +376,7 @@ function playRound() {
             <section className="panel">
               <h2>Rodada {season.round + 1}: próximo jogo</h2>
               {season.lastDecision && <p className="hint">Decisão de bastidores: {season.lastDecision}.</p>}
-              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineNow}
+              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineNow} medical={medicalNow}
                 formations={{
                   [season.clubId]: formationId,
                   [nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]:
@@ -358,6 +384,9 @@ function playRound() {
                 }} />
               <LineupPanel
                 club={club} lineup={myLineup} formationId={formationId}
+                suspended={disciplineNow[season.clubId] ?? []}
+                injured={medicalNow.injured[season.clubId] ?? []}
+                health={season.health ?? {}}
                 selectedSlot={selectedSlot} setSelectedSlot={setSelectedSlot}
                 hasOverrides={Object.keys(lineupOverrides).length > 0}
                 onFormation={(id) => { setSelectedSlot(null); setSeason({ ...season, formationId: id, lineupOverrides: {} }); }}
@@ -444,6 +473,7 @@ function playRound() {
         <section className="panel">
           <h2>Elenco do {club.name}</h2>
           <SquadList club={club} results={season.results} finished={finished}
+            medical={medicalNow} health={season.health ?? {}} round={season.round}
             starters={new Set(myLineup?.starters.map(({ player }) => player.name) ?? [])}
             formationLabel={formationById(formationId).label} />
         </section>
@@ -504,7 +534,7 @@ function playRound() {
 // titulares. O jogo monta o 11 automático (suspenso fora, reserva entra);
 // tocar num titular abre as opções de troca por reserva do mesmo setor.
 // A escolha fica salva na temporada e persiste entre rodadas.
-function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot, hasOverrides, onFormation, onSwap, onReset }) {
+function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot, hasOverrides, onFormation, onSwap, onReset, suspended = [], injured = [], health = {} }) {
   if (!lineup) return null;
   const formation = formationById(formationId);
   const bySlot = new Map(lineup.starters.map(({ slot, player }) => [slot.key, player]));
@@ -512,10 +542,11 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
   const options = selected ? swapOptions(lineup, selected.slot.key) : [];
   return (
     <div className="lineup-panel">
-      <h3>Escalação e formação <span className="version-badge">atualização 0.2</span></h3>
+      <h3>Escalação e formação <span className="version-badge">atualização 0.3</span></h3>
       <p className="hint">
         O jogo monta os 11 melhores disponíveis no {formation.label}. Toque num titular para trocar
-        por um reserva do mesmo setor. Suspenso sai do time automaticamente.
+        por um reserva do mesmo setor. Suspenso e lesionado saem do time automaticamente — e quem
+        joga toda rodada acumula desgaste e corre mais risco de lesão: rodízio é estratégia.
       </p>
       <div className="formation-picker" role="group" aria-label="Escolha a formação">
         {FORMATIONS.map((f) => (
@@ -540,6 +571,9 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
                     onClick={() => setSelectedSlot(selectedSlot === slot.key ? null : slot.key)}>
                     <span className="pitch-pos">{slot.pos}</span>
                     <span className="pitch-name">{player.name}</span>
+                    {wearOf(health, club.id, player.name) >= 55 && (
+                      <span className="pitch-wear">🔋 desgaste {wearOf(health, club.id, player.name)}%</span>
+                    )}
                   </button>
                 );
               })}
@@ -547,9 +581,14 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
           ))}
         </div>
         <div className="lineup-side">
-          {lineup.suspended.length > 0 && (
+          {suspended.length > 0 && (
             <p className="lineup-suspended">
-              🟥 Fora por suspensão: {lineup.suspended.map((p) => p.name).join(", ")} — o reserva do setor entrou automaticamente.
+              🟥 Fora por suspensão: {suspended.map((d) => d.name).join(", ")} — o reserva do setor entrou automaticamente.
+            </p>
+          )}
+          {injured.length > 0 && (
+            <p className="lineup-injured">
+              🚑 No departamento médico: {injured.map((d) => `${d.name} (lesão ${d.severity}, volta na rodada ${d.returnRound})`).join(", ")} — o reserva do setor entrou automaticamente.
             </p>
           )}
           {selected ? (
@@ -564,6 +603,7 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
                     <button key={p.name} className="swap-option" onClick={() => onSwap(selected.slot.key, p.name, selected.player.name)}>
                       <span className="squad-pos">{p.pos}</span>
                       <span>{p.name}</span>
+                      <span className="swap-wear">desgaste {wearOf(health, club.id, p.name)}%</span>
                     </button>
                   ))}
                 </div>
@@ -571,7 +611,7 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
               <button className="ghost small" onClick={() => setSelectedSlot(null)}>Cancelar</button>
             </div>
           ) : (
-            <p className="hint">Toque num titular no campo para ver quem pode entrar no lugar dele. Quem está no banco só entra como substituto no segundo tempo; gol, assistência e cartão são de quem começa jogando.</p>
+            <p className="hint">Toque num titular no campo para ver quem pode entrar no lugar dele. Quem está no banco só entra como substituto no segundo tempo; gol, assistência e cartão são de quem começa jogando. Titular desgastado rende um pouquinho menos e tem mais risco de lesão — descansar uma rodada recupera.</p>
           )}
           {hasOverrides && (
             <button className="ghost small" onClick={onReset}>Restaurar o 11 automático</button>
@@ -599,7 +639,7 @@ function Footer({ info }) {
   );
 }
 
-function PreMatchPanel({ fixture, table, results, round, discipline = {}, formations = {} }) {
+function PreMatchPanel({ fixture, table, results, round, discipline = {}, formations = {}, medical = { injured: {}, returning: {} } }) {
   const info = preMatchInfo({ fixture, table, results, round });
   const side = ({ club, position, row, form, zone }, label) => (
     <div className="prematch-side">
@@ -635,6 +675,22 @@ function PreMatchPanel({ fixture, table, results, round, discipline = {}, format
           🟥 Desfalques por suspensão:{" "}
           {[info.home.club, info.away.club]
             .flatMap((c) => (discipline[c.id] ?? []).map((d) => `${d.name} (${c.short}, ${d.reason})`))
+            .join("; ")}
+        </p>
+      )}
+      {[info.home.club, info.away.club].some((c) => medical.injured[c.id]?.length > 0) && (
+        <p className="prematch-stakes">
+          🚑 Desfalques por lesão:{" "}
+          {[info.home.club, info.away.club]
+            .flatMap((c) => (medical.injured[c.id] ?? []).map((d) => `${d.name} (${c.short}, lesão ${d.severity}, volta na rodada ${d.returnRound})`))
+            .join("; ")}
+        </p>
+      )}
+      {[info.home.club, info.away.club].some((c) => medical.returning[c.id]?.length > 0) && (
+        <p className="prematch-stakes">
+          ✅ Voltando de lesão nesta rodada:{" "}
+          {[info.home.club, info.away.club]
+            .flatMap((c) => (medical.returning[c.id] ?? []).map((d) => `${d.name} (${c.short})`))
             .join("; ")}
         </p>
       )}
@@ -738,6 +794,7 @@ function MatchReport({ match, clubId, round, position, points, history, continue
     ...match.events.map((e) => ({ minute: e.minute, text: `⚽ ${e.scorer} (${teamById[e.teamId].short})${e.assist ? ` — assistência de ${e.assist}` : ""}` })),
     ...match.cards.map((c) => ({ minute: c.minute, text: `${c.type === "vermelho" ? "🟥" : "🟨"} ${c.player} (${teamById[c.teamId].short})${c.secondYellow ? (c.type === "vermelho" ? " — expulso pelo 2º amarelo" : " — 2º amarelo") : ""}` })),
     ...match.subs.map((s) => ({ minute: s.minute, text: `🔁 Substituição no ${teamById[s.teamId].name}: entra ${s.player}` })),
+    ...(match.injuries ?? []).map((inj) => ({ minute: inj.minute, text: `🚑 ${inj.player} (${teamById[inj.teamId].short}) ${inj.detail ?? "sentiu uma lesão"} e saiu machucado${inj.subIn ? ` — entra ${inj.subIn}` : ""}. Lesão ${inj.severity}: fora por ${inj.roundsOut} ${inj.roundsOut === 1 ? "rodada" : "rodadas"}.` })),
   ].sort((a, b) => a.minute - b.minute);
 
   return (
@@ -912,7 +969,7 @@ function MatchReport({ match, clubId, round, position, points, history, continue
 // conhecer o elenco. Sem campo novo no save — tudo derivado dos resultados.
 const SQUAD_GROUPS = [["GOL", "Goleiros"], ["LD", "Laterais-direitos"], ["ZAG", "Zagueiros"], ["LE", "Laterais-esquerdos"], ["VOL", "Volantes"], ["MEI", "Meias"], ["PON", "Pontas"], ["ATA", "Atacantes"]];
 
-function SquadList({ club, results, finished, starters = new Set(), formationLabel = null }) {
+function SquadList({ club, results, finished, starters = new Set(), formationLabel = null, medical = { injured: {}, returning: {} }, health = {}, round = 0 }) {
   const { suspended, yellowSeries } = disciplineStateForNextRound(results);
   const suspendedByName = new Map((suspended[club.id] ?? []).map((d) => [d.name, d.reason]));
   const yellows = yellowSeries[club.id] ?? {};
@@ -924,6 +981,10 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
   }
   const pendurados = club.players.filter((p) => !suspendedByName.has(p.name) && (yellows[p.name] ?? 0) >= 2).length;
   const suspensos = suspendedByName.size;
+  // 0.3: departamento médico e desgaste individual.
+  const injuredList = finished ? [] : (medical.injured[club.id] ?? []);
+  const injuredByName = new Map(injuredList.map((d) => [d.name, d]));
+  const returningList = finished ? [] : (medical.returning[club.id] ?? []);
   return (
     <div className="squad">
       <p className="hint squad-summary">
@@ -932,7 +993,27 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
           : "Ninguém pendurado ou suspenso. 🟨 3 amarelos acumulados ou expulsão tiram o jogador da rodada seguinte."}
       </p>
       {formationLabel && !finished && (
-        <p className="hint squad-summary">⭐ = titular no {formationLabel} para a próxima rodada (suspenso sai do 11 automaticamente).</p>
+        <p className="hint squad-summary">⭐ = titular no {formationLabel} para a próxima rodada (suspenso e lesionado saem do 11 automaticamente).</p>
+      )}
+      {!finished && (
+        <div className="medical-box">
+          <h3>🚑 Departamento médico <span className="version-badge">atualização 0.3</span></h3>
+          {injuredList.length === 0 && returningList.length === 0 ? (
+            <p className="hint">Ninguém no departamento médico. Lesão leve tira 1–2 rodadas, moderada 3–5 e grave 6–8 — ninguém fica o campeonato inteiro fora.</p>
+          ) : (
+            <ul className="medical-list">
+              {injuredList.map((d) => (
+                <li key={d.name}>
+                  🚑 <strong>{d.name}</strong> — lesão {d.severity}, fora por mais {d.remaining} {d.remaining === 1 ? "rodada" : "rodadas"} (volta na rodada {d.returnRound})
+                </li>
+              ))}
+              {returningList.map((d) => (
+                <li key={d.name}>✅ <strong>{d.name}</strong> — recuperado, volta a ficar à disposição na rodada {round + 1}</li>
+              ))}
+            </ul>
+          )}
+          <p className="hint">🔋 Desgaste: quem joga toda rodada acumula desgaste, rende um pouquinho menos e tem mais risco de lesão. Descansar uma rodada recupera bastante.</p>
+        </div>
       )}
       {SQUAD_GROUPS.map(([pos, label]) => {
         const group = club.players.filter((p) => p.pos === pos)
@@ -946,7 +1027,9 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
                 const reason = suspendedByName.get(p.name);
                 const series = yellows[p.name] ?? 0;
                 const n = numbers.get(p.name);
-                const state = reason ? "suspenso" : series >= 2 ? "pendurado" : series === 1 ? "amarelo" : "limpo";
+                const injury = injuredByName.get(p.name);
+                const wear = wearOf(health, club.id, p.name);
+                const state = injury ? "lesionado" : reason ? "suspenso" : series >= 2 ? "pendurado" : series === 1 ? "amarelo" : "limpo";
                 return (
                   <li key={p.name} className={`squad-row ${state}`}>
                     <span className="squad-pos">{p.pos}</span>
@@ -954,9 +1037,14 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
                       {(n.goals > 0 || n.assists > 0) && (
                         <small>{n.goals > 0 ? `⚽ ${n.goals} gol${n.goals > 1 ? "s" : ""}` : ""}{n.goals > 0 && n.assists > 0 ? " · " : ""}{n.assists > 0 ? `🎯 ${n.assists} assist.` : ""}</small>
                       )}
+                      {!finished && (
+                        <small className={wear >= 55 ? "wear-high" : undefined}>🔋 desgaste {wear}% ({wearLabel(wear)})</small>
+                      )}
                     </span>
                     <span className={`squad-badge ${state}`}>
-                      {reason
+                      {injury
+                        ? `🚑 Lesionado (${injury.severity}) — volta na rodada ${injury.returnRound}`
+                        : reason
                         ? `🟥 ${finished ? "Suspenso ao fim da temporada" : "Suspenso na próxima rodada"} (${reason})${series ? ` · volta com ${series} amarelo${series > 1 ? "s" : ""}` : ""}`
                         : series >= 2
                           ? `🟨🟨 ${series} amarelos — pendurado`

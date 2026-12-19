@@ -79,6 +79,9 @@ export function LiveMatch({ match, round, clubId, onFinish }) {
       return `🟥 ${e.minute}' EXPULSÃO no ${club.name}: ${e.player}${e.secondYellow ? " (segundo amarelo)" : ""}`;
     }
     if (e.kind === "amarelo") return `🟨 ${e.minute}' Cartão amarelo para ${e.player} (${club.short})`;
+    if (e.kind === "lesao") {
+      return `🚑 ${e.minute}' ${e.player} ${e.detail} e sai machucado (${club.short})${e.subIn ? ` — entra ${e.subIn}` : ""}. Lesão ${e.severity}: fora por ${e.roundsOut} ${e.roundsOut === 1 ? "rodada" : "rodadas"}.`;
+    }
     return `🔄 ${e.minute}' Substituição no ${club.name}: entra ${e.player}`;
   };
 

@@ -406,6 +406,21 @@ export function matchNarrative(match, context = {}) {
       ]));
     }
   }
+  const injuries = match.injuries ?? [];
+  if (injuries.length > 0) {
+    const inj = injuries[0];
+    const injTeam = teamById[inj.teamId];
+    const fora = inj.roundsOut === 1 ? "1 rodada" : `${inj.roundsOut} rodadas`;
+    notes.unshift(pick([
+      `o jogo ainda teve lesão: ${inj.player}, ${doClub(injTeam)}, ${inj.detail ?? "sentiu uma lesão"} aos ${inj.minute}' e saiu machucado${inj.subIn ? `, dando lugar a ${inj.subIn}` : ""} — lesão ${inj.severity}, fora por ${fora}`,
+      `${inj.player} (${injTeam.short}) não conseguiu continuar: saiu lesionado aos ${inj.minute} minutos${inj.subIn ? ` e ${inj.subIn} entrou no lugar dele` : ""}. O departamento médico estima ${fora} de recuperação (${inj.severity})`,
+      `preocupação ${doClub(injTeam)}: ${inj.player} ${inj.detail ?? "sentiu uma lesão"} aos ${inj.minute}' e deixou o campo machucado; a previsão é ficar fora por ${fora}`,
+    ]));
+    if (injuries.length > 1) {
+      const other = injuries[1];
+      notes.splice(1, 0, `${other.player} (${teamById[other.teamId].short}) também saiu lesionado, aos ${other.minute}', com previsão de ${other.roundsOut === 1 ? "1 rodada" : `${other.roundsOut} rodadas`} fora`);
+    }
+  }
   if (reds.length > 0) {
     const r = reds[0];
     const rTeam = teamById[r.teamId];
