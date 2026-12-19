@@ -365,7 +365,7 @@ function playRound() {
       </nav>
 
       {season.phase === "live" && lastMatch && (
-        <LiveMatch match={lastMatch} round={season.round}
+        <LiveMatch match={lastMatch} round={season.round} clubId={season.clubId}
           onFinish={() => setSeason({ ...season, phase: season.round >= 38 ? "final" : "report" })} />
       )}
 

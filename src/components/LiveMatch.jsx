@@ -2,17 +2,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { teamById } from "../data/teams.js";
 import { Crest } from "./Crest";
 import { buildTimeline, scoreAtMinute, soundForEvent } from "../logic/live.js";
-import { playCrowd, playWhistle } from "../logic/sounds.js";
+import { playBoo, playGoalCheer, playWhistle } from "../logic/sounds.js";
 
 const SOUND_KEY = "mini-manager-som";
 const SPEEDS = [1, 2, 4];
 
 // Timer da partida: relógio acelerado de 0' a 90' (~27s no normal)
 // revelando os eventos já calculados pela simulação, com apito no início,
-// torcida a cada gol, apito duplo na expulsão, apito triplo no fim e
+// comemoração no gol do clube do jogador, vaia no gol do adversário,
+// apito duplo na expulsão, apito triplo no fim e
 // amarelo sem som. Recarregar a página durante o timer só recomeça a
 // apresentação — a rodada já está salva e não é jogada de novo.
-export function LiveMatch({ match, round, onFinish }) {
+export function LiveMatch({ match, round, clubId, onFinish }) {
   const timeline = useMemo(() => buildTimeline(match), [match]);
   const [minute, setMinute] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -43,8 +44,9 @@ export function LiveMatch({ match, round, onFinish }) {
   function fireSounds(nextMinute) {
     for (const event of timeline) {
       if (event.minute !== nextMinute) continue;
-      const cue = soundForEvent(event);
-      if (cue === "torcida") playCrowd(soundRef.current);
+      const cue = soundForEvent(event, clubId);
+      if (cue === "comemoracao") playGoalCheer(soundRef.current);
+      else if (cue === "vaia") playBoo(soundRef.current);
       else if (cue === "apito-duplo") playWhistle(2, soundRef.current);
     }
     if (nextMinute >= 90) playWhistle(3, soundRef.current);

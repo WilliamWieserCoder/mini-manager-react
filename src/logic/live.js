@@ -20,11 +20,13 @@ export function buildTimeline(match) {
     .sort((a, b) => a.minute - b.minute || a.order - b.order);
 }
 
-// Qual som cada evento dispara: torcida no gol, apito duplo na expulsão
-// (vermelho direto ou segundo amarelo) e silêncio no amarelo e na
-// substituição — como o William pediu.
-export function soundForEvent(event) {
-  if (event.kind === "gol") return "torcida";
+// Qual som cada evento dispara: comemoração no gol do clube do jogador,
+// vaia no gol do adversário (nada de aplaudir quem fez gol na gente),
+// apito duplo na expulsão (vermelho direto ou segundo amarelo) e silêncio
+// no amarelo e na substituição — como o William pediu. A distinção é pelo
+// clube do jogador, não por mandante/visitante.
+export function soundForEvent(event, clubId) {
+  if (event.kind === "gol") return event.teamId === clubId ? "comemoracao" : "vaia";
   if (event.kind === "vermelho") return "apito-duplo";
   return null;
 }
