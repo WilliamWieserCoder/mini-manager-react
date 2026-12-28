@@ -86,7 +86,10 @@ function splitRecord(results, clubId, asHome) {
   return { played, wins, unbeaten };
 }
 
-export function preMatchInfo({ fixture, table, results, round }) {
+// overallInfo (0.4, opcional): { [clubId]: { inField, drop } } com o
+// overall em campo de cada lado e a queda por desfalque contra o 11 de
+// referência. Sem ele (chamada antiga), o favoritismo lê a força base.
+export function preMatchInfo({ fixture, table, results, round, overallInfo = {} }) {
   const home = teamById[fixture.home];
   const away = teamById[fixture.away];
   const sorted = sortTable(table);
@@ -100,9 +103,12 @@ export function preMatchInfo({ fixture, table, results, round }) {
   const classic = classicName(home.id, away.id);
   const city = home.city.split("/")[0];
 
-  // Favorito: força + mando de campo. O texto fala de futebol, não de número
-  // frio — a força só aparece de vez em quando, como referência rápida.
-  const homeEdge = home.strength + 4 - away.strength;
+  // Favorito: overall em campo (0.4) + mando de campo. O texto fala de
+  // futebol, não de número frio — o overall só aparece de vez em quando,
+  // como referência rápida.
+  const homeOverall = overallInfo[home.id]?.inField ?? home.strength;
+  const awayOverall = overallInfo[away.id]?.inField ?? away.strength;
+  const homeEdge = homeOverall + 4 - awayOverall;
   const favorite = Math.abs(homeEdge) <= 2 ? null : homeEdge > 0 ? home : away;
   const favoriteText = !favorite
     ? pick([
@@ -116,12 +122,12 @@ export function preMatchInfo({ fixture, table, results, round }) {
           `${Art(home)} ${home.name} é o favorito: joga em casa, diante da sua torcida, contra ${art(away)} ${away.name}, que precisará de uma atuação quase perfeita.`,
           `Favoritismo do mandante em ${city}: ${art(home)} ${home.name} recebe ${art(away)} ${away.name} com a torcida empurrando e o elenco mais forte no papel.`,
           `Em casa, ${art(home)} ${home.name} costuma mandar no jogo — e chega como favorito diante ${doClub(away)}. Mas Brasileirão adora uma zebra...`,
-          `O favoritismo é ${doClub(home)} (força ${home.strength} contra ${away.strength}), ainda mais com o mando de campo. Resta saber se o papel se confirma na grama.`,
+          `O favoritismo é ${doClub(home)} (overall em campo ${Math.round(homeOverall)} contra ${Math.round(awayOverall)}), ainda mais com o mando de campo. Resta saber se o papel se confirma na grama.`,
         ])
       : pick([
           `Mesmo fora de casa, ${art(away)} ${away.name} chega como favorito. Mas mando de campo em Brasileirão pesa — e muito.`,
           `O visitante é o favorito no papel, mas jogar em ${city} nunca é simples: ${art(home)} ${home.name} vai se fechar e esperar a chance de aprontar.`,
-          `${Art(away)} ${away.name} tem o elenco mais forte (força ${away.strength} contra ${home.strength}), só que favoritismo fora de casa é sempre uma promessa, não uma garantia.`,
+          `${Art(away)} ${away.name} entra com o time mais forte no papel (overall em campo ${Math.round(awayOverall)} contra ${Math.round(homeOverall)}), só que favoritismo fora de casa é sempre uma promessa, não uma garantia.`,
           `A lógica aponta para ${art(away)} ${away.name}; a arquibancada, para ${art(home)} ${home.name}. É esse o tempero do duelo.`,
         ]);
 
@@ -347,8 +353,8 @@ export function preMatchInfo({ fixture, table, results, round }) {
     favoriteText,
     stakes,
     curiosities,
-    home: { club: home, position: homePos, row: homeRow, form: recentForm(results, home.id), zone: zoneOf(homePos) },
-    away: { club: away, position: awayPos, row: awayRow, form: recentForm(results, away.id), zone: zoneOf(awayPos) },
+    home: { club: home, position: homePos, row: homeRow, form: recentForm(results, home.id), zone: zoneOf(homePos), overall: homeOverall, overallDrop: overallInfo[home.id]?.drop ?? 0 },
+    away: { club: away, position: awayPos, row: awayRow, form: recentForm(results, away.id), zone: zoneOf(awayPos), overall: awayOverall, overallDrop: overallInfo[away.id]?.drop ?? 0 },
     played,
   };
 }

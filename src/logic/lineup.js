@@ -105,11 +105,6 @@ export function defaultFormationFor(clubId) {
 // frente de reserva, e o peso (protagonismo) desempata dentro da posição.
 const rankOf = (p) => (p.bench ? 0 : 100) + p.weight;
 
-// Qualidade para o efeito esportivo de mexer no 11: trocar um titular por
-// um reserva enfraquece um pouquinho o time (e promover um nome forte pode
-// render um pouquinho), sempre com teto pequeno — ver lineupDeltaXg.
-const qualityOf = (p) => (p.bench ? 0.82 : 1) + Math.min(p.weight, 12) * 0.02;
-
 // Monta o 11 de um clube numa formação.
 // - unavailable: nomes suspensos (fora do 11 e do banco, automaticamente).
 // - overrides: { [slotKey]: nome } ou { [slotKey]: { in: nome, out: nome } }
@@ -123,7 +118,7 @@ const qualityOf = (p) => (p.bench ? 0.82 : 1) + Math.min(p.weight, 12) * 0.02;
 //   só trocam de vaga/função, a formação não muda. benchOut preserva quem já
 //   tinha saído numa troca anterior com o banco.
 // Retorna { formation, starters: [{ slot, player }], bench: [player],
-//           suspended: [player], deltaXg }.
+//           suspended: [player] }.
 // `bench` são os disponíveis que ficaram fora do 11 (banco da partida).
 export function buildLineup(club, formationId, unavailable = [], overrides = {}) {
   const formation = formationById(formationId);
@@ -200,27 +195,112 @@ export function buildLineup(club, formationId, unavailable = [], overrides = {})
     .map((s) => ({ slot: s, player: chosen.get(s.key) }));
   const bench = pool.filter((p) => !used.has(p.name));
 
-  // Efeito de mexer no 11 automático: diferença de qualidade entre o 11
-  // escolhido e o 11 que o jogo montaria sozinho, convertida em xG com
-  // teto pequeno. Sem troca manual, o delta é zero.
-  let deltaXg = 0;
-  if (Object.keys(overrides ?? {}).length > 0) {
-    const auto = buildLineup(club, formationId, unavailable, {});
-    const autoQuality = auto.starters.reduce((sum, { player }) => sum + qualityOf(player), 0);
-    const quality = starters.reduce((sum, { player }) => sum + qualityOf(player), 0);
-    deltaXg = Math.max(-0.05, Math.min(0.05, (quality - autoQuality) * 0.12));
-  }
-
-  return { formation, starters, bench, suspended, deltaXg };
+  return { formation, starters, bench, suspended };
 }
 
 // Reservas que podem entrar numa vaga: disponíveis, fora do 11 e do mesmo
-// setor da vaga. Ordenados do melhor para o pior.
-export function swapOptions(lineup, slotKey) {
+// setor da vaga. Ordenados por overall (0.4), do maior para o menor —
+// escolher quem entra vira comparação direta do número exibido.
+export function swapOptions(club, lineup, slotKey) {
   const entry = lineup.starters.find(({ slot: s }) => s.key === slotKey);
   if (!entry) return [];
   const accepts = ACCEPTS[entry.slot.accepts] ?? [];
   return lineup.bench
     .filter((p) => sectorOf(p.pos) === entry.slot.sector || accepts.includes(p.pos))
-    .sort((a, b) => rankOf(b) - rankOf(a));
+    .sort((a, b) => playerOverall(club, b) - playerOverall(club, a) || rankOf(b) - rankOf(a));
 }
+
+// ===== Atualização 0.4 — overall dos jogadores =====
+//
+// Ideia do William: se o time tem um overall, cada jogador tem o seu, e o
+// número do time é a média dos 11 em campo. O overall nasce do que o jogo
+// já sabe — força base do clube + papel no elenco (titular/reserva) +
+// protagonismo (weight) comparado ao típico da posição naquele papel —
+// com uma lista curta de exceções manuais para nomes que a fórmula não
+// captura. A trava do equilíbrio: uma calibração por clube faz a média
+// dos 11 de referência (11 automático, todo mundo disponível) bater com
+// a força base do clube nas quatro formações (desvio máximo de 0,5), para
+// ninguém ganhar nem perder força de graça na virada para a 0.4.
+// Overall é derivado dos dados do elenco: não entra no save, então
+// temporada em andamento, histórico e trocas seguem intactos. Desgaste
+// NÃO derruba o overall exibido (qualidade ≠ condição; o desgaste já tem
+// exibição e efeito próprios da 0.3). Quem faz gol/assistência continua
+// sendo o weight — overall não conta a estrela duas vezes.
+
+// Weight típico de cada posição, [titular, reserva] (mediana dos elencos).
+const TYPICAL_WEIGHT = {
+  GOL: [1, 0.1], LD: [3, 2], ZAG: [2.4, 1.6], LE: [3, 1.7],
+  VOL: [3.9, 2.5], MEI: [7.1, 4.5], PON: [8, 5.1], ATA: [10.1, 5.6],
+};
+// Quanto cada ponto de weight acima/abaixo do típico vale em overall.
+// Defesa tem weight em faixa estreita, então cada ponto vale mais.
+const WEIGHT_COEF = { GOL: 0, LD: 1.5, ZAG: 2, LE: 1.2, VOL: 1.5, MEI: 0.9, PON: 0.9, ATA: 0.9 };
+// Exceções manuais (lista curta, revisável): nomes cuja importância a
+// fórmula subestima. A trava da média continua valendo com elas.
+const OVERALL_EXCEPTIONS = {
+  "santos:Neymar": 6,
+  "santos:Philippe Coutinho": 3,
+  "santos:Gabigol": 2,
+  "cruzeiro:Cássio": 2,
+  "flamengo:Arrascaeta": 1,
+};
+
+function rawOverall(club, player) {
+  const typical = (TYPICAL_WEIGHT[player.pos] ?? [5, 3])[player.bench ? 1 : 0];
+  const coef = WEIGHT_COEF[player.pos] ?? 0.9;
+  const protagonismo = Math.max(-3.5, Math.min(4, (player.weight - typical) * coef));
+  let value = club.strength + (player.bench ? -2.5 : 0.5) + protagonismo
+    + (OVERALL_EXCEPTIONS[`${club.id}:${player.name}`] ?? 0);
+  // Goleiro reserva parte mais abaixo: é o posto com menos minutos do elenco.
+  if (player.pos === "GOL" && player.bench) value -= 2;
+  return value;
+}
+
+const calibrationCache = new Map();
+function calibrationFor(club) {
+  if (calibrationCache.has(club.id)) return calibrationCache.get(club.id);
+  const referenceXis = FORMATIONS.map(
+    (f) => buildLineup(club, f.id, [], {}).starters.map(({ player }) => player),
+  );
+  const base = club.strength
+    - referenceXis.flat().reduce((sum, p) => sum + rawOverall(club, p), 0) / (11 * FORMATIONS.length);
+  // Procura o ajuste fino (passo de 0,01) que minimiza o maior desvio da
+  // média dos 11 de referência em relação à força base, nas 4 formações;
+  // empate fica com o ajuste mais perto de zero. Determinístico: mesmo
+  // elenco, mesmo overall, em qualquer aparelho.
+  let best = null;
+  for (let offset = -1.2; offset <= 1.2001; offset += 0.01) {
+    const calibration = base + offset;
+    const overall = (p) => clampOverall(rawOverall(club, p) + calibration);
+    const maxDeviation = Math.max(...referenceXis.map((xi) =>
+      Math.abs(xi.reduce((sum, p) => sum + overall(p), 0) / 11 - club.strength)));
+    const score = maxDeviation + Math.abs(offset) * 0.01;
+    if (!best || score < best.score) best = { calibration, score };
+  }
+  calibrationCache.set(club.id, best.calibration);
+  return best.calibration;
+}
+
+const clampOverall = (value) => Math.max(55, Math.min(93, Math.round(value)));
+
+// Overall inteiro do jogador, na mesma régua da força do clube.
+export function playerOverall(club, player) {
+  return clampOverall(rawOverall(club, player) + calibrationFor(club));
+}
+
+// Overall do time em campo: média simples dos jogadores dados (os 11).
+export function playersOverall(club, players) {
+  if (!players?.length) return club.strength;
+  return players.reduce((sum, p) => sum + playerOverall(club, p), 0) / players.length;
+}
+
+export function lineupOverall(club, lineup) {
+  return playersOverall(club, (lineup?.starters ?? []).map(({ player }) => player));
+}
+
+// Média dos 11 de referência (automático, sem desfalque) numa formação —
+// é contra ela que a queda por desfalque é medida no pré-jogo.
+export function referenceOverall(club, formationId) {
+  return lineupOverall(club, buildLineup(club, formationId, [], {}));
+}
+

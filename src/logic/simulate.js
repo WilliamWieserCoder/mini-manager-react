@@ -1,5 +1,5 @@
 import { teams as CLUBS, teamById, posGroup } from "../data/teams.js";
-import { buildLineup, defaultFormationFor, formationById, sectorOf } from "./lineup.js";
+import { buildLineup, defaultFormationFor, sectorOf, lineupOverall } from "./lineup.js";
 
 // Ajusta o desgaste individual (0.3) do elenco do jogador nas decisões de
 // bastidores: delta negativo recupera, positivo cansa. Sem health/clubId
@@ -608,7 +608,8 @@ function rollInjury(club, health, injuredCount) {
 
 // Simula um jogo. Zebras frequentes (recalibrado a pedido do William em
 // 18/12/2026: "os times grandes ainda estão muito overpower, quero que
-// tropecem mais"): a diferença de força pesa pouco no xG (0,025 por ponto),
+// tropecem mais"): a diferença de overall em campo (0.4: média dos 11)
+// pesa pouco no xG (0,025 por ponto),
 // a "forma do dia" oscila bastante (±9) e o xG tem piso e teto. Medido em
 // simulação em massa, o menor força (Remo 66) contra o maior (Flamengo 90)
 // vence ~14% e empata ~21% (antes ~8%/~17%); grande contra pequeno vence
@@ -646,7 +647,11 @@ export function simulateMatch(homeId, awayId, userCtx) {
       players: lineup.starters.map(({ player }) => ({ ...player, bench: false })),
       benchPlayers: lineup.bench.map((player) => ({ ...player, bench: true })),
       formation: lineup.formation,
-      lineupDeltaXg: lineup.deltaXg,
+      // 0.4: overall em campo = média simples dos 11 escalados. É ele que
+      // entra no motor no lugar da força fixa — desfalque e troca manual
+      // pesam no número (e só nele: o antigo deltaXg das trocas saiu para
+      // a mesma troca não pesar duas vezes).
+      overall: lineupOverall(club, lineup),
     };
   };
   const home = lineupView(teamById[homeId]);
@@ -656,16 +661,15 @@ export function simulateMatch(homeId, awayId, userCtx) {
     ?? (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
   const ht = tacticOf(homeId), at = tacticOf(awayId);
   const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 : 0);
-  const hStr = home.strength + bonusOf(homeId) + rand(-9, 9);
-  const aStr = away.strength + bonusOf(awayId) + rand(-9, 9);
-  // Formação entra como ajuste pequeno de ataque/defesa (e o delta de
-  // mexer no 11 automático, também pequeno e com teto): muda a leitura do
+  const hStr = home.overall + bonusOf(homeId) + rand(-9, 9);
+  const aStr = away.overall + bonusOf(awayId) + rand(-9, 9);
+  // Formação entra como ajuste pequeno de ataque/defesa: muda a leitura do
   // duelo sem virar botão de vitória.
   const hf = home.formation, af = away.formation;
   let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.025 + ht.attack - at.defense
-    + hf.attack - af.defense + home.lineupDeltaXg - away.lineupDeltaXg / 2));
+    + hf.attack - af.defense));
   let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.025 + at.attack - ht.defense
-    + af.attack - hf.defense + away.lineupDeltaXg - home.lineupDeltaXg / 2));
+    + af.attack - hf.defense));
 
   // 0.3: desgaste médio dos titulares derruba um pouquinho o ataque de
   // quem está no limite (teto pequeno: sinal para rodar o elenco, não
@@ -790,6 +794,13 @@ export function simulateMatch(homeId, awayId, userCtx) {
     starters: { home: home.players.map((p) => p.name), away: away.players.map((p) => p.name) },
     // Formações usadas (só os ids — o save não incha com os 22 nomes).
     formations: { home: hf.id, away: af.id },
+    // Overalls em campo da partida (0.4), com 1 casa decimal: a crônica só
+    // menciona quando ele conta a história (zebra/desfalque pesado). Save
+    // antigo sem o campo cai na força base, como antes.
+    overalls: {
+      home: Number(home.overall.toFixed(1)),
+      away: Number(away.overall.toFixed(1)),
+    },
     stats: { home: hs, away: as },
     bestPlayer,
     goalkeeper,

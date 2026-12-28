@@ -11,7 +11,7 @@ import {
   medicalStateForNextRound, updateHealth, wearOf, wearLabel,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
-import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, SECTOR_LABELS } from "./logic/lineup.js";
+import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
@@ -126,6 +126,29 @@ export default function App() {
   const myLineup = season && club
     ? buildLineup(club, formationId, myUnavailable, lineupOverrides)
     : null;
+  // 0.4: overall em campo dos dois lados do próximo jogo, para o pré-jogo.
+  // A queda por desfalque compara o 11 automático com e sem os
+  // indisponíveis (troca manual do jogador não conta como desfalque).
+  const overallInfo = (() => {
+    if (!season || !club || !nextFixture) return {};
+    const unavailableFor = (clubId) => [
+      ...(disciplineNow[clubId] ?? []).map((d) => d.name),
+      ...(medicalNow.injured[clubId] ?? []).map((d) => d.name),
+    ];
+    const infoFor = (sideClub, sideFormationId, sideLineup) => ({
+      inField: lineupOverall(sideClub, sideLineup),
+      drop: referenceOverall(sideClub, sideFormationId)
+        - lineupOverall(sideClub, buildLineup(sideClub, sideFormationId, unavailableFor(sideClub.id), {})),
+    });
+    const oppId = nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home;
+    const oppClub = teamById[oppId];
+    const oppFormationId = defaultFormationFor(oppId);
+    return {
+      [season.clubId]: infoFor(club, formationId, myLineup),
+      [oppId]: infoFor(oppClub, oppFormationId,
+        buildLineup(oppClub, oppFormationId, unavailableFor(oppId), {})),
+    };
+  })();
 
   // No mobile, cada troca de tela volta ao topo sozinha, como se a página
   // atualizasse: escolher clube, confirmar a rodada e ver o relatório,
@@ -310,7 +333,7 @@ function playRound() {
           <div className="intro">
             <p>Você é o treinador de um dos 20 clubes da Série A. São <strong>38 rodadas</strong>, ida e volta, contra todos os adversários oficiais.</p>
             <ol>
-              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1 ou 3-5-2) e ajuste os titulares trocando por reservas do mesmo setor.</li>
+              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1 ou 3-5-2) e ajuste os titulares trocando por reservas do mesmo setor. Cada jogador tem seu <strong>overall</strong> — e o do time é a média dos 11 em campo, então desfalque e troca pesam no número.</li>
               <li><strong>Cuide do patrimônio e da moral</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora), então rodízio importa.</li>
               <li><strong>Some pontos e suba na tabela:</strong> o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos são rebaixados. A missão muda conforme o tamanho do clube.</li>
             </ol>
@@ -323,7 +346,7 @@ function playRound() {
               onMouseEnter={() => setPreviewId(c.id)} onFocus={() => setPreviewId(c.id)} onBlur={() => setPreviewId(null)}>
               <Crest club={c} size={64} />
               <strong>{c.name}</strong>
-              <span className="club-meta">{c.city} · Força {c.strength}</span>
+              <span className="club-meta">{c.city} · Overall do elenco {c.strength}</span>
               <span className="club-difficulty">{difficulty(c.strength)}</span>
               <span className="club-meta">Patrimônio inicial: {money(initialPatrimonio(c))}</span>
             </button>
@@ -385,7 +408,7 @@ function playRound() {
             <section className="panel">
               <h2>Rodada {season.round + 1}: próximo jogo</h2>
               {season.lastDecision && <p className="hint">Decisão de bastidores: {season.lastDecision}.</p>}
-              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineNow} medical={medicalNow}
+              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} discipline={disciplineNow} medical={medicalNow} overallInfo={overallInfo}
                 formations={{
                   [season.clubId]: formationId,
                   [nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]:
@@ -548,7 +571,7 @@ function playRound() {
         )}
         <span className="saved-note">Temporada salva automaticamente neste aparelho.</span>
       </div>
-      <Footer info={`${club.name} · ${season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · ${myPosition}º lugar · ${myRow.points} pts · Patrimônio ${money(season.patrimonio)} · Moral ${season.morale} · Força do elenco ${club.strength + season.bonus}`} />
+      <Footer info={`${club.name} · ${season.phase === "final" ? "Temporada encerrada" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · ${myPosition}º lugar · ${myRow.points} pts · Patrimônio ${money(season.patrimonio)} · Moral ${season.morale} · Overall base do elenco ${club.strength + season.bonus}`} />
     </main>
   );
 }
@@ -562,15 +585,20 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
   const formation = formationById(formationId);
   const bySlot = new Map(lineup.starters.map(({ slot, player }) => [slot.key, player]));
   const selected = lineup.starters.find(({ slot }) => slot.key === selectedSlot) ?? null;
-  const options = selected ? swapOptions(lineup, selected.slot.key) : [];
+  const options = selected ? swapOptions(club, lineup, selected.slot.key) : [];
+  const teamOverall = lineupOverall(club, lineup);
   return (
     <div className="lineup-panel">
-      <h3>Escalação e formação <span className="version-badge">atualização 0.3</span></h3>
+      <h3>Escalação e formação <span className="version-badge">atualização 0.4</span></h3>
       <p className="hint">
         O jogo monta os 11 melhores disponíveis no {formation.label}. Toque num titular para trocar
         por um reserva do mesmo setor, ou toque em outro titular para os dois trocarem de posição
         (ex.: meia ↔ volante). Suspenso e lesionado saem do time automaticamente — e quem
         joga toda rodada acumula desgaste e corre mais risco de lesão: rodízio é estratégia.
+      </p>
+      <p className="lineup-overall">
+        Overall do time em campo: <strong>{teamOverall.toFixed(1).replace(".", ",")}</strong>
+        <span> média dos 11 titulares · overall base do elenco {club.strength}</span>
       </p>
       <div className="formation-picker" role="group" aria-label="Escolha a formação">
         {FORMATIONS.map((f) => (
@@ -592,8 +620,8 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
                     className={selectedSlot === slot.key ? "pitch-player selected" : selected ? "pitch-player swap-target" : "pitch-player"}
                     aria-pressed={selectedSlot === slot.key}
                     aria-label={selected && selectedSlot !== slot.key
-                      ? `${slot.pos}: ${player.name}. Toque para trocar de posição com ${selected.player.name}.`
-                      : `${slot.pos}: ${player.name}. Toque para trocar por um reserva do mesmo setor ou por outro titular.`}
+                      ? `${slot.pos}: ${player.name}, overall ${playerOverall(club, player)}. Toque para trocar de posição com ${selected.player.name}.`
+                      : `${slot.pos}: ${player.name}, overall ${playerOverall(club, player)}. Toque para trocar por um reserva do mesmo setor ou por outro titular.`}
                     onClick={() => {
                       if (selected && selectedSlot !== slot.key) {
                         onSwapStarters(selected.slot.key, selected.player.name, slot.key, player.name);
@@ -601,7 +629,7 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
                         setSelectedSlot(selectedSlot === slot.key ? null : slot.key);
                       }
                     }}>
-                    <span className="pitch-pos">{slot.pos}</span>
+                    <span className="pitch-pos">{slot.pos} · {playerOverall(club, player)}</span>
                     <span className="pitch-name">{player.name}</span>
                     {wearOf(health, club.id, player.name) >= 55 && (
                       <span className="pitch-wear">🔋 desgaste {wearOf(health, club.id, player.name)}%</span>
@@ -625,7 +653,7 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
           )}
           {selected ? (
             <div className="swap-box">
-              <h4>Trocar {selected.player.name} ({selected.slot.pos})</h4>
+              <h4>Trocar {selected.player.name} ({selected.slot.pos} · overall {playerOverall(club, selected.player)})</h4>
               <p className="hint">Toque em outro titular no campo para os dois trocarem de posição, ou escolha um reserva do setor {SECTOR_LABELS[selected.slot.sector].toLowerCase()}:</p>
               {options.length === 0 ? (
                 <p className="hint">Nenhum reserva disponível neste setor.</p>
@@ -635,6 +663,7 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
                     <button key={p.name} className="swap-option" onClick={() => onSwap(selected.slot.key, p.name, selected.player.name)}>
                       <span className="squad-pos">{p.pos}</span>
                       <span>{p.name}</span>
+                      <span className="swap-overall">overall {playerOverall(club, p)}</span>
                       <span className="swap-wear">desgaste {wearOf(health, club.id, p.name)}%</span>
                     </button>
                   ))}
@@ -671,15 +700,19 @@ function Footer({ info }) {
   );
 }
 
-function PreMatchPanel({ fixture, table, results, round, discipline = {}, formations = {}, medical = { injured: {}, returning: {} } }) {
-  const info = preMatchInfo({ fixture, table, results, round });
-  const side = ({ club, position, row, form, zone }, label) => (
+function PreMatchPanel({ fixture, table, results, round, discipline = {}, formations = {}, medical = { injured: {}, returning: {} }, overallInfo = {} }) {
+  const info = preMatchInfo({ fixture, table, results, round, overallInfo });
+  const side = ({ club, position, row, form, zone, overall, overallDrop }, label) => (
     <div className="prematch-side">
       <Crest club={club} size={72} />
       <strong>{club.name}</strong>
       <span className="prematch-label">{label} · {club.city}</span>
       <span>{info.played === 0 ? "Estreia no campeonato" : `${position}º lugar · ${row.points} pts · ${zone}`}</span>
-      <span>Força {club.strength}{info.played > 0 ? ` · ${row.gf} gols pró, ${row.ga} contra` : ""}</span>
+      <span>
+        Overall em campo {Math.round(overall)}
+        {Math.round(overallDrop) >= 1 ? ` (base ${club.strength}, −${Math.round(overallDrop)} por desfalques)` : ""}
+        {info.played > 0 ? ` · ${row.gf} gols pró, ${row.ga} contra` : ""}
+      </span>
       {formations[club.id] && <span>Formação {formationById(formations[club.id]).label}</span>}
       {form.length > 0 && (
         <span className="form-badges" aria-label={`Últimos resultados do ${club.name}: ${form.join(", ")}`}>
@@ -777,10 +810,12 @@ function MatchReport({ match, clubId, round, position, points, history, continue
   const myGoals = mineHome ? match.homeGoals : match.awayGoals;
   const oppGoals = mineHome ? match.awayGoals : match.homeGoals;
   const opp = mineHome ? away : home;
+  const myOverall = match.overalls?.[mineHome ? "home" : "away"] ?? teamById[clubId].strength;
+  const oppOverall = match.overalls?.[mineHome ? "away" : "home"] ?? opp.strength;
   const headline = myGoals > oppGoals
-    ? (teamById[clubId].strength + 8 < opp.strength ? "Zebra! O gigante caiu." : "Vitória!")
+    ? (myOverall + 8 < oppOverall ? "Zebra! O gigante caiu." : "Vitória!")
     : myGoals < oppGoals
-      ? (teamById[clubId].strength > opp.strength + 8 ? "Tropeço inesperado." : "Derrota.")
+      ? (myOverall > oppOverall + 8 ? "Tropeço inesperado." : "Derrota.")
       : "Empate.";
   // Goleiro que mais agarrou: vem da simulação; em saves antigos (sem o
   // campo), deriva das defesas nas estatísticas + goleiro titular do elenco.
@@ -1027,6 +1062,7 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
       {formationLabel && !finished && (
         <p className="hint squad-summary">⭐ = titular no {formationLabel} para a próxima rodada (suspenso e lesionado saem do 11 automaticamente).</p>
       )}
+      <p className="hint squad-summary">O número ao lado de cada jogador é o <strong>overall</strong> dele — e o overall do time em campo é a média dos 11 titulares. Overall base do elenco: {club.strength}.</p>
       {!finished && (
         <div className="medical-box">
           <h3>🚑 Departamento médico <span className="version-badge">atualização 0.3</span></h3>
@@ -1073,6 +1109,7 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
                         <small className={wear >= 55 ? "wear-high" : undefined}>🔋 desgaste {wear}% ({wearLabel(wear)})</small>
                       )}
                     </span>
+                    <span className="squad-overall" title={`Overall de ${p.name}`}>{playerOverall(club, p)}</span>
                     <span className={`squad-badge ${state}`}>
                       {injury
                         ? `🚑 Lesionado (${injury.severity}) — volta na rodada ${injury.returnRound}`

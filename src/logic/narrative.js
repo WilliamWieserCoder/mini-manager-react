@@ -84,8 +84,17 @@ export function matchNarrative(match, context = {}) {
   const margin = winnerGoals - loserGoals;
   const total = hg + ag;
   const classic = classicName(match.home, match.away);
-  const zebra = winner && winner.strength + 8 <= loser.strength;
-  const favoriteStumble = winner && loser.strength + 8 <= winner.strength && margin <= 1;
+  // 0.4: zebra e tropeço leem o overall EM CAMPO da partida (média dos 11
+  // que jogaram); save antigo sem o campo cai na força base, como antes.
+  const overallOf = (club) => match.overalls?.[club.id === match.home ? "home" : "away"] ?? club.strength;
+  const zebra = winner && overallOf(winner) + 8 <= overallOf(loser);
+  const favoriteStumble = winner && overallOf(loser) + 8 <= overallOf(winner) && margin <= 1;
+  // Desfalque pesado: overall em campo 2+ abaixo da força base do elenco.
+  // Só então a crônica menciona o número — sem virar relatório frio.
+  const heavyAbsence = [home, away]
+    .map((club) => ({ club, drop: club.strength - overallOf(club) }))
+    .filter(({ drop }) => drop >= 2)
+    .sort((a, b) => b.drop - a.drop)[0] ?? null;
   const goleada = winner && (margin >= 3 || winnerGoals >= 4);
   const awayWin = winner && winner.id === away.id;
 
@@ -405,6 +414,14 @@ export function matchNarrative(match, context = {}) {
         `foi um jogo de xadrez, com os dois treinadores mais preocupados em não perder do que em ganhar`,
       ]));
     }
+  }
+  if (heavyAbsence) {
+    const { club, drop } = heavyAbsence;
+    const dropText = String(Math.round(drop * 10) / 10).replace(".", ",");
+    notes.push(pick([
+      `${art(club)} ${club.name} entrou bem desfalcado: overall em campo ${dropText} abaixo do elenco completo, e isso pesou na leitura do jogo`,
+      `os desfalques derrubaram o time ${doClub(club)} em campo (overall ${dropText} abaixo da força do elenco) — quem entrou precisou compensar na entrega`,
+    ]));
   }
   const injuries = match.injuries ?? [];
   if (injuries.length > 0) {

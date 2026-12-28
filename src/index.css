@@ -787,3 +787,17 @@ img { max-width: 100%; }
 .live-lesao { font-weight: 700; color: #fdba74; }
 
 .pitch-player.swap-target { outline: 2px dashed var(--theme-accent); outline-offset: 2px; }
+
+/* ===== Atualização 0.4: overall dos jogadores ===== */
+.lineup-overall {
+  margin: 0 0 4px; font-size: 16px;
+}
+.lineup-overall strong { font-size: 20px; color: var(--theme-accent-soft); }
+.lineup-overall span { color: #94a3b8; font-size: 13.5px; }
+.swap-overall { font-weight: 800; color: var(--theme-accent-soft); white-space: nowrap; }
+.squad-overall {
+  flex: none; min-width: 38px; text-align: center; padding: 3px 6px;
+  background: color-mix(in srgb, var(--theme-accent) 22%, transparent);
+  border: 1px solid color-mix(in srgb, var(--theme-accent) 55%, transparent);
+  border-radius: 8px; font-size: 14px; font-weight: 800; color: #fff;
+}
