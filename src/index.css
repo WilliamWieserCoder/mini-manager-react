@@ -757,13 +757,29 @@ img { max-width: 100%; }
 .swap-option:hover { border-color: var(--theme-accent); }
 .formations-line { margin-top: 2px; }
 
+/* Facilitador de descanso: titular cansado descansa com um clique. */
+.rest-box {
+  background: rgba(2, 6, 23, .55); border: 1px solid rgba(253, 186, 116, .55);
+  border-radius: 14px; padding: 12px 14px;
+}
+.rest-box h4 { margin: 0 0 6px; font-size: 16px; }
+.rest-options { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.rest-option {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 2px;
+  text-align: left; padding: 10px 12px; border-radius: 10px; color: inherit;
+  background: rgba(255,255,255,.06); border: 1px solid #334155; font-weight: 600;
+}
+.rest-option:hover { border-color: #fdba74; }
+.rest-in { font-size: 13px; font-weight: 500; color: #94a3b8; }
+.rest-none { margin: 0; font-size: 13.5px; line-height: 1.5; color: #94a3b8; }
+
 @media (max-width: 900px) {
   .formation-picker { grid-template-columns: repeat(2, 1fr); }
   .lineup-layout { grid-template-columns: 1fr; }
   .pitch { padding: 12px 4px; gap: 10px; }
   .pitch-name { font-size: 12px; }
   .pitch-player { padding: 8px 2px; min-height: 52px; justify-content: center; }
-  .swap-option { padding: 12px; }
+  .swap-option, .rest-option { padding: 12px; }
 }
 
 /* Timer da partida ao vivo */

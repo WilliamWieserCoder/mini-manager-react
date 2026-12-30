@@ -210,6 +210,31 @@ export function swapOptions(club, lineup, slotKey) {
     .sort((a, b) => playerOverall(club, b) - playerOverall(club, a) || rankOf(b) - rankOf(a));
 }
 
+// Facilitador de troca por desgaste (pedido do William em 30/12/2026):
+// titular "cansado" (mesmo limiar que a interface já sinaliza em laranja,
+// 55%+) ganha um botão de um clique para descansar, entrando o reserva do
+// mesmo setor mais descansado. Para a troca valer a pena, quem entra precisa
+// estar fora da faixa de cansado (< 55%) e pelo menos 30 pontos menos
+// desgastado que quem sai — nunca trocar por alguém igualmente cansado.
+// Empate de desgaste: entra o de maior overall. Suspenso/lesionado nem está
+// no banco (buildLineup já os tira), então nunca é escolhido. Sem candidato
+// nessas condições, devolve null e a interface explica em vez de trocar.
+// A troca em si usa o mesmo override da troca manual: salva, mantém a
+// formação e o overall do 11 recalcula na hora. Nada troca sem o clique.
+export const REST_WEAR_THRESHOLD = 55;
+export function restSwapCandidate(club, lineup, slotKey, wearByName = {}) {
+  const entry = lineup.starters.find(({ slot: s }) => s.key === slotKey);
+  if (!entry) return null;
+  const starterWear = wearByName[entry.player.name] ?? 0;
+  if (starterWear < REST_WEAR_THRESHOLD) return null;
+  const candidates = swapOptions(club, lineup, slotKey)
+    .map((p) => ({ player: p, wear: wearByName[p.name] ?? 0 }))
+    .filter(({ wear }) => wear < REST_WEAR_THRESHOLD && wear <= starterWear - 30)
+    .sort((a, b) => a.wear - b.wear
+      || playerOverall(club, b.player) - playerOverall(club, a.player));
+  return candidates[0]?.player ?? null;
+}
+
 // ===== Atualização 0.4 — overall dos jogadores =====
 //
 // Ideia do William: se o time tem um overall, cada jogador tem o seu, e o

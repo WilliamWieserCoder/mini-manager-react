@@ -11,7 +11,7 @@ import {
   medicalStateForNextRound, updateHealth, wearOf, wearLabel,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
-import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
+import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
@@ -906,6 +906,20 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
   const selected = lineup.starters.find(({ slot }) => slot.key === selectedSlot) ?? null;
   const options = selected ? swapOptions(club, lineup, selected.slot.key) : [];
   const teamOverall = lineupOverall(club, lineup);
+  // Facilitador de descanso (pedido do William): titulares cansados
+  // (desgaste 55%+, mesmo limiar do aviso no campo) com o reserva
+  // descansado que entraria num clique só — nome, overall e desgaste de
+  // quem entra aparecem no botão, antes de clicar. Sem reserva descansado
+  // no setor, a linha explica e não troca ninguém.
+  const wearByName = health?.[club.id] ?? {};
+  const wornStarters = lineup.starters
+    .map(({ slot, player }) => ({
+      slot, player,
+      wear: wearOf(health, club.id, player.name),
+      candidate: restSwapCandidate(club, lineup, slot.key, wearByName),
+    }))
+    .filter(({ wear }) => wear >= REST_WEAR_THRESHOLD)
+    .sort((a, b) => b.wear - a.wear);
   return (
     <div className="lineup-panel">
       <h3>Escalação e formação <span className="version-badge">atualização 0.4</span></h3>
@@ -969,6 +983,26 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
             <p className="lineup-injured">
               🚑 No departamento médico: {injured.map((d) => `${d.name} (lesão ${d.severity}, volta na rodada ${d.returnRound})`).join(", ")} — o reserva do setor entrou automaticamente.
             </p>
+          )}
+          {wornStarters.length > 0 && (
+            <div className="rest-box">
+              <h4>🔋 Descanso rápido</h4>
+              <p className="hint">Titular cansado descansa com um clique e entra o reserva mais descansado do setor:</p>
+              <div className="rest-options">
+                {wornStarters.map(({ slot, player, wear, candidate }) => candidate ? (
+                  <button key={slot.key} className="rest-option"
+                    aria-label={`Descansar ${player.name}, desgaste ${wear}%. Entra ${candidate.name}, overall ${playerOverall(club, candidate)}, desgaste ${wearOf(health, club.id, candidate.name)}%.`}
+                    onClick={() => onSwap(slot.key, candidate.name, player.name)}>
+                    <span>⇄ Descansar <strong>{player.name}</strong> ({wear}%)</span>
+                    <span className="rest-in">entra {candidate.name} · overall {playerOverall(club, candidate)} · desgaste {wearOf(health, club.id, candidate.name)}%</span>
+                  </button>
+                ) : (
+                  <p key={slot.key} className="rest-none">
+                    {player.name} ({wear}%) — sem reserva descansado disponível no setor {SECTOR_LABELS[slot.sector].toLowerCase()} para descansar agora.
+                  </p>
+                ))}
+              </div>
+            </div>
           )}
           {selected ? (
             <div className="swap-box">
