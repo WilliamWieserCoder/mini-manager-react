@@ -16,7 +16,7 @@ const adjustWear = (s, delta) => {
 
 
 export const TACTICS = [
-  { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás.", attack: 0.32, defense: -0.16, morale: 2, cost: 0.4 },
+  { id: "pressao", name: "Pressão total", desc: "Ataca mais e cria mais chances, mas cansa o elenco e se expõe atrás. Com o time desgastado, ela rende bem menos: pressionar cansado cria pouco e deixa espaço atrás.", attack: 0.32, defense: -0.16, morale: 2, cost: 0.4 },
   { id: "equilibrio", name: "Equilíbrio", desc: "Postura segura, sem exageros: o time joga o seu futebol.", attack: 0, defense: 0, morale: 0, cost: 0 },
   { id: "retranca", name: "Retranca", desc: "Fecha a casinha: sofre menos, mas cria pouco e a torcida cobra.", attack: -0.28, defense: 0.3, morale: -1, cost: 0 },
   // Base: os titulares descansam enquanto a molecada joga, então o
@@ -517,6 +517,34 @@ export function wearOf(health, clubId, name) {
 export const wearLabel = (wear) =>
   wear >= 75 ? "no limite" : wear >= 55 ? "cansado" : wear >= 30 ? "desgastado" : "descansado";
 
+// Pressão total × desgaste (feedback do William em 30/12/2026): time
+// cansado não sustenta pressão. Até 30% de desgaste médio dos 11 ela
+// rende 100%; daí cai em linha reta até 15% aos 100%. O bônus de ataque
+// é multiplicado por esse rendimento e a exposição atrás aumenta um
+// pouco conforme o rendimento cai — pressionar estourado cria pouco e
+// ainda deixa espaço. A regra é a mesma para o jogador e para a IA nos
+// 40 clubes; o custo de desgaste da pressão (+20) não muda, para não
+// punir duas vezes pelo mesmo motivo (o risco de lesão já sobe com o
+// desgaste na 0.3).
+export function pressureEfficiency(avgWear) {
+  const worn = Math.max(0, Math.min(1, (avgWear - 30) / 70));
+  return 1 - 0.85 * worn;
+}
+export function effectiveTactic(tactic, avgWear) {
+  if (!tactic || tactic.id !== "pressao") return tactic;
+  const efficiency = pressureEfficiency(avgWear);
+  return {
+    ...tactic,
+    attack: tactic.attack * efficiency,
+    defense: tactic.defense - 0.08 * (1 - efficiency),
+    pressureEfficiency: efficiency,
+  };
+}
+export function averageWear(health, clubId, players) {
+  if (!players?.length) return 0;
+  return players.reduce((sum, p) => sum + wearOf(health, clubId, p.name), 0) / players.length;
+}
+
 // Estado médico para a próxima rodada, derivado das lesões guardadas nos
 // resultados (sem campo novo além do evento): quem ainda está fora, com
 // gravidade, rodadas restantes e rodada de volta; e quem volta justamente
@@ -544,9 +572,10 @@ export function medicalStateForNextRound(results = []) {
 
 // Atualiza o desgaste depois de uma rodada: titular acumula, quem entrou
 // no segundo tempo acumula menos, quem não jogou (rodízio, banco, suspenso
-// ou lesionado) recupera. Pressão total desgasta mais o clube do jogador;
-// base e ousadia poupa. Retorna um objeto novo (save antigo sem o campo
-// entra com todo mundo descansado).
+// ou lesionado) recupera. Pressão total desgasta mais (+20) e base e
+// ousadia poupa (+7), igual para o jogador e para a IA — a tática de
+// cada lado vem gravada no resultado da partida (match.tactics).
+// Retorna um objeto novo (save antigo sem o campo entra descansado).
 export function updateHealth(health, matches, userCtx = null) {
   const next = JSON.parse(JSON.stringify(health ?? {}));
   for (const match of matches ?? []) {
@@ -558,11 +587,11 @@ export function updateHealth(health, matches, userCtx = null) {
         ...(match.subs ?? []).filter((sub) => sub.teamId === clubId).map((sub) => sub.player),
         ...(match.injuries ?? []).filter((inj) => inj.teamId === clubId && inj.subIn).map((inj) => inj.subIn),
       ]);
+      const tacticId = match.tactics?.[clubId === match.home ? "home" : "away"]
+        ?? (userCtx && clubId === userCtx.clubId ? userCtx.tacticId : null);
       let gain = 14;
-      if (userCtx && clubId === userCtx.clubId) {
-        if (userCtx.tacticId === "pressao") gain = 20;
-        else if (userCtx.tacticId === "base") gain = 7;
-      }
+      if (tacticId === "pressao") gain = 20;
+      else if (tacticId === "base") gain = 7;
       next[clubId] ??= {};
       for (const player of club.players) {
         const wear = next[clubId][player.name] ?? 0;
@@ -658,10 +687,29 @@ export function simulateMatch(homeId, awayId, userCtx) {
   };
   const home = lineupView(teamById[homeId]);
   const away = lineupView(teamById[awayId]);
-  const tacticOf = (id) =>
+  const homeAvgWear = averageWear(userCtx?.health, homeId, home.players);
+  const awayAvgWear = averageWear(userCtx?.health, awayId, away.players);
+  // IA escolhe a postura sentindo o próprio desgaste: quanto mais
+  // cansado o time, menos ele tenta pressão total (que renderia pouco)
+  // e mais ele se protege ou poupa. A eficácia da pressão, quando ela
+  // é usada, é exatamente a mesma regra do jogador.
+  const aiTactic = (avgWear) => {
+    const eff = pressureEfficiency(avgWear);
+    const weights = [eff, 1, 0.9 + 0.3 * (1 - eff), 0.7 + 0.6 * (1 - eff)];
+    let roll = Math.random() * weights.reduce((sum, w) => sum + w, 0);
+    for (let i = 0; i < TACTICS.length; i++) {
+      roll -= weights[i];
+      if (roll <= 0) return TACTICS[i];
+    }
+    return TACTICS[1];
+  };
+  const tacticOf = (id, avgWear) =>
     userCtx?.tactics?.[id]
-    ?? (userCtx && id === userCtx.clubId ? userCtx.tactic : TACTICS[ri(0, 3)]);
-  const ht = tacticOf(homeId), at = tacticOf(awayId);
+    ?? (userCtx && id === userCtx.clubId ? userCtx.tactic : aiTactic(avgWear));
+  const homeTactic = tacticOf(homeId, homeAvgWear);
+  const awayTactic = tacticOf(awayId, awayAvgWear);
+  const ht = effectiveTactic(homeTactic, homeAvgWear);
+  const at = effectiveTactic(awayTactic, awayAvgWear);
   const bonusOf = (id) => (userCtx && id === userCtx.clubId ? userCtx.bonus + (userCtx.morale - 60) / 12 : 0);
   const hStr = home.overall + bonusOf(homeId) + rand(-9, 9);
   const aStr = away.overall + bonusOf(awayId) + rand(-9, 9);
@@ -676,8 +724,7 @@ export function simulateMatch(homeId, awayId, userCtx) {
   // 0.3: desgaste médio dos titulares derruba um pouquinho o ataque de
   // quem está no limite (teto pequeno: sinal para rodar o elenco, não
   // punição) e dá uma ajudinha ao adversário.
-  const avgWearOf = (club) =>
-    club.players.reduce((sum, p) => sum + wearOf(userCtx?.health, club.id, p.name), 0) / Math.max(1, club.players.length);
+  const avgWearOf = (club) => averageWear(userCtx?.health, club.id, club.players);
   const wearPenalty = (club) => Math.max(0, (avgWearOf(club) - 55) / 45) * 0.07;
   homeXg = Math.max(0.3, homeXg - wearPenalty(home) + wearPenalty(away) / 2);
   awayXg = Math.max(0.25, awayXg - wearPenalty(away) + wearPenalty(home) / 2);
@@ -794,6 +841,10 @@ export function simulateMatch(homeId, awayId, userCtx) {
     // Titulares da partida: usados só para atualizar o desgaste da rodada
     // (o App remove antes de salvar, para o save não inchar).
     starters: { home: home.players.map((p) => p.name), away: away.players.map((p) => p.name) },
+    // Tática de cada lado: usada só para atualizar o desgaste da rodada
+    // (pressão +20, base +7, igual para jogador e IA). O App remove
+    // antes de salvar, como faz com os titulares.
+    tactics: { home: homeTactic.id, away: awayTactic.id },
     // Formações usadas (só os ids — o save não incha com os 22 nomes).
     formations: { home: hf.id, away: af.id },
     // Overalls em campo da partida (0.4), com 1 casa decimal: a crônica só

@@ -8,7 +8,7 @@ import {
   TACTICS, DECISIONS, DECISIONS_ENABLED, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
   disciplineForNextRound, disciplineStateForNextRound,
-  medicalStateForNextRound, updateHealth, wearOf, wearLabel,
+  medicalStateForNextRound, updateHealth, wearOf, wearLabel, averageWear, pressureEfficiency,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
 import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
@@ -64,7 +64,7 @@ function simulateDivisionRound(fixturesRound, resultsSoFar, health, userCtx = nu
   const matches = fixturesRound.map((m) => simulateMatch(m.home, m.away, ctx));
   const nextHealth = updateHealth(health, matches,
     userCtx ? { clubId: userCtx.clubId, tacticId: userCtx.tactic?.id } : null);
-  for (const m of matches) delete m.starters;
+  for (const m of matches) { delete m.starters; delete m.tactics; }
   return { matches, health: nextHealth };
 }
 
@@ -276,6 +276,12 @@ export default function App() {
   const myLineup = season && club
     ? buildLineup(club, formationId, myUnavailable, lineupOverrides)
     : null;
+  // Pressão total × desgaste: rendimento atual da pressão com o 11
+  // escalado, para o botão da tática mostrar a regra antes do clique.
+  const myAvgWear = myLineup && club
+    ? averageWear(season.health ?? {}, club.id, myLineup.starters.map(({ player }) => player))
+    : 0;
+  const myPressureYield = Math.round(pressureEfficiency(myAvgWear) * 100);
   // 0.4: overall em campo dos dois lados do próximo jogo, para o pré-jogo.
   // A queda por desfalque compara o 11 automático com e sem os
   // indisponíveis (troca manual do jogador não conta como desfalque).
@@ -689,6 +695,14 @@ function playRound() {
                   <button key={t.id} className={season.tacticId === t.id ? "tactic active" : "tactic"}
                     onClick={() => setSeason({ ...season, tacticId: t.id })}>
                     <strong>{t.name}</strong><span>{t.desc}</span>
+                    {t.id === "pressao" && (
+                      <span className={myPressureYield < 70 ? "tactic-wear warn" : "tactic-wear"}>
+                        🔋 Com o desgaste médio atual dos 11 ({Math.round(myAvgWear)}%), a pressão rende {myPressureYield}%.
+                        {myPressureYield < 70
+                          ? " Time cansado pressiona mal e se expõe — rodízio/descanso recupera a força dela."
+                          : " Time com perna para pressionar."}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -1433,7 +1447,7 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
               ))}
             </ul>
           )}
-          <p className="hint">🔋 Desgaste: quem joga toda rodada acumula desgaste, rende um pouquinho menos e tem mais risco de lesão. Descansar uma rodada recupera bastante.</p>
+          <p className="hint">🔋 Desgaste: quem joga toda rodada acumula desgaste, rende um pouquinho menos e tem mais risco de lesão — e a pressão total perde força com o time cansado. Descansar uma rodada recupera bastante.</p>
         </div>
       )}
       {SQUAD_GROUPS.map(([pos, label]) => {
