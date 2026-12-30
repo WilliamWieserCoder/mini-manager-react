@@ -714,12 +714,23 @@ export function simulateMatch(homeId, awayId, userCtx) {
   const hStr = home.overall + bonusOf(homeId) + rand(-9, 9);
   const aStr = away.overall + bonusOf(awayId) + rand(-9, 9);
   // Formação entra como ajuste pequeno de ataque/defesa: muda a leitura do
-  // duelo sem virar botão de vitória.
+  // duelo sem virar botão de vitória. A linha de cinco (5-3-2, pedido do
+  // William para time retranqueiro) absorve ainda um pouco mais de
+  // pressão quando o adversário é superior no overall em campo — até
+  // +0,05 de defesa contra um favorito bem mais forte, nada entre iguais.
+  // É o que torna a retranca útil para o time fraco sem dominar o duelo
+  // equilibrado: ela troca ataque e posse por sofrer menos.
   const hf = home.formation, af = away.formation;
+  const formationDefense = (formation, ownOverall, oppOverall) => formation.defense
+    + (formation.id === "5-3-2"
+      ? Math.min(0.05, Math.max(0, oppOverall - ownOverall) * 0.003)
+      : 0);
+  const hfDefense = formationDefense(hf, home.overall, away.overall);
+  const afDefense = formationDefense(af, away.overall, home.overall);
   let homeXg = Math.max(0.35, Math.min(3.4, 1.38 + (hStr - aStr) * 0.025 + ht.attack - at.defense
-    + hf.attack - af.defense));
+    + hf.attack - afDefense));
   let awayXg = Math.max(0.3, Math.min(3.2, 1.12 + (aStr - hStr) * 0.025 + at.attack - ht.defense
-    + af.attack - hf.defense));
+    + af.attack - hfDefense));
 
   // 0.3: desgaste médio dos titulares derruba um pouquinho o ataque de
   // quem está no limite (teto pequeno: sinal para rodar o elenco, não

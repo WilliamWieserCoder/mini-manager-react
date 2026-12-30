@@ -564,7 +564,7 @@ function playRound() {
           <div className="intro">
             <p>Você é o treinador de um dos <strong>40 clubes</strong> das Séries A e B. São <strong>38 rodadas</strong> por divisão, ida e volta — e as duas divisões rodam em paralelo, com <strong>acesso e rebaixamento de verdade</strong>: caiu, você joga a Série B na temporada seguinte; subiu, volta para a elite.</p>
             <ol>
-              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1 ou 3-5-2) e ajuste os titulares trocando por reservas do mesmo setor. Cada jogador tem seu <strong>overall</strong> — e o do time é a média dos 11 em campo, então desfalque e troca pesam no número.</li>
+              <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1, 3-5-2 ou 5-3-2) e ajuste os titulares trocando por reservas do mesmo setor. Cada jogador tem seu <strong>overall</strong> — e o do time é a média dos 11 em campo, então desfalque e troca pesam no número.</li>
               <li><strong>Cuide do patrimônio e da moral</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora), então rodízio importa.</li>
               <li><strong>Some pontos e suba na tabela:</strong> na Série A, o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos caem para a B. Na Série B, 1º e 2º sobem direto e do 3º ao 6º disputam o <strong>playoff de acesso</strong>. Dá para começar direto na B e construir a subida.</li>
             </ol>

@@ -89,16 +89,39 @@ export const FORMATIONS = [
       [slot("gol", "GOL")],
     ],
   },
+  {
+    // Pedido do William em 30/12/2026: uma retranca de verdade, com
+    // três zagueiros e dois laterais formando a linha de cinco atrás.
+    // Diferente das alas do 3-5-2, os laterais aqui são vagas do setor
+    // de defesa. O perfil é o mais defensivo do jogo: cria menos, sofre
+    // menos e entrega a posse — útil para time fraco segurar resultado,
+    // sem virar empate garantido.
+    id: "5-3-2", label: "5-3-2",
+    desc: "Cinco atrás, com três zagueiros e dois laterais: a retranca para segurar resultado, abrindo mão de posse e ataque.",
+    attack: -0.06, defense: 0.08, midfield: -2,
+    lines: [
+      [slot("ata-e", "ATA"), slot("ata-d", "ATA")],
+      [slot("vol-e", "VOL"), slot("mei-c", "MEI"), slot("vol-d", "VOL")],
+      [slot("le", "LE"), slot("zag-e", "ZAG"), slot("zag-c", "ZAG"), slot("zag-d", "ZAG"), slot("ld", "LD")],
+      [slot("gol", "GOL")],
+    ],
+  },
 ];
 
 export const formationById = (id) => FORMATIONS.find((f) => f.id === id) ?? FORMATIONS[0];
 
 // Formação padrão de cada clube (a dos adversários da IA e a inicial do
-// clube do jogador, inclusive em save antigo sem o campo). Distribuída
-// igualmente entre os 40 clubes — neutralidade total, sem clube favorecido.
+// clube do jogador, inclusive em save antigo sem o campo). As quatro
+// formações originais seguem distribuídas como antes; a linha de cinco
+// entra no repertório da IA sobretudo nos clubes mais fracos (força até
+// 68, alternando para não apagar a variedade), que são justamente os
+// que mais precisam jogar atrás. Neutralidade total: a regra é a mesma
+// para todos e nenhum clube é favorecido pelo nome.
 export function defaultFormationFor(clubId) {
   const index = CLUBS.findIndex((c) => c.id === clubId);
-  return FORMATIONS[(index < 0 ? 0 : index) % FORMATIONS.length].id;
+  const club = CLUBS[index];
+  if (club && club.strength <= 68 && index % 2 === 0) return "5-3-2";
+  return FORMATIONS[(index < 0 ? 0 : index) % 4].id;
 }
 
 // Qualidade relativa de um jogador para montar o 11: titular do elenco na
@@ -244,7 +267,7 @@ export function restSwapCandidate(club, lineup, slotKey, wearByName = {}) {
 // com uma lista curta de exceções manuais para nomes que a fórmula não
 // captura. A trava do equilíbrio: uma calibração por clube faz a média
 // dos 11 de referência (11 automático, todo mundo disponível) bater com
-// a força base do clube nas quatro formações (desvio máximo de 0,5), para
+// a força base do clube nas formações (desvio máximo de 0,5), para
 // ninguém ganhar nem perder força de graça na virada para a 0.4.
 // Overall é derivado dos dados do elenco: não entra no save, então
 // temporada em andamento, histórico e trocas seguem intactos. Desgaste
@@ -303,22 +326,30 @@ function rawOverall(club, player) {
 const calibrationCache = new Map();
 function calibrationFor(club) {
   if (calibrationCache.has(club.id)) return calibrationCache.get(club.id);
+  // A âncora continua nas quatro formações originais, para a entrada do
+  // 5-3-2 mexer o mínimo possível nos overalls que o William já
+  // conferiu; mas o desvio é conferido nas cinco formações, para a
+  // média de referência da linha de cinco também respeitar a trava.
+  const anchorXis = FORMATIONS.slice(0, 4).map(
+    (f) => buildLineup(club, f.id, [], {}).starters.map(({ player }) => player),
+  );
   const referenceXis = FORMATIONS.map(
     (f) => buildLineup(club, f.id, [], {}).starters.map(({ player }) => player),
   );
   const base = club.strength
-    - referenceXis.flat().reduce((sum, p) => sum + rawOverall(club, p), 0) / (11 * FORMATIONS.length);
-  // Procura o ajuste fino (passo de 0,01) que minimiza o maior desvio da
-  // média dos 11 de referência em relação à força base, nas 4 formações;
-  // empate fica com o ajuste mais perto de zero. Determinístico: mesmo
-  // elenco, mesmo overall, em qualquer aparelho.
+    - anchorXis.flat().reduce((sum, p) => sum + rawOverall(club, p), 0) / (11 * anchorXis.length);
+  // Procura o ajuste fino (passo de 0,001 — o passo antigo de 0,01
+  // pulava intervalos estreitos de arredondamento) que minimiza o maior
+  // desvio da média dos 11 de referência em relação à força base, nas
+  // cinco formações; empate fica com o ajuste mais perto da âncora.
+  // Determinístico: mesmo elenco, mesmo overall, em qualquer aparelho.
   let best = null;
-  for (let offset = -1.2; offset <= 1.2001; offset += 0.01) {
+  for (let offset = -1.2; offset <= 1.2001; offset += 0.001) {
     const calibration = base + offset;
     const overall = (p) => clampOverall(rawOverall(club, p) + calibration);
     const maxDeviation = Math.max(...referenceXis.map((xi) =>
       Math.abs(xi.reduce((sum, p) => sum + overall(p), 0) / 11 - club.strength)));
-    const score = maxDeviation + Math.abs(offset) * 0.01;
+    const score = maxDeviation + Math.abs(offset) * 0.001;
     if (!best || score < best.score) best = { calibration, score };
   }
   calibrationCache.set(club.id, best.calibration);
