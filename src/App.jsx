@@ -131,6 +131,7 @@ function load(key, fallback) {
 function freshSeason(clubId, composition = INITIAL_COMPOSITION, carry = {}) {
   const club = teamById[clubId];
   const division = composition.A.includes(clubId) ? "A" : "B";
+  const otherDivision = division === "A" ? "B" : "A";
   return {
     clubId, division, divisionClubs: composition,
     round: 0, table: emptyTable(composition[division]), results: [],
