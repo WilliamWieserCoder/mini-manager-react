@@ -11,7 +11,7 @@ import {
   medicalStateForNextRound, updateHealth, wearOf, wearLabel, averageWear, pressureEfficiency,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
-import { FORMATIONS, buildLineup, defaultFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
+import { FORMATIONS, buildLineup, defaultFormationFor, aiFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
@@ -58,9 +58,9 @@ function unavailableMap(results) {
 // lesões e desgaste derivados dos resultados dela. Devolve os jogos e o
 // desgaste atualizado; quem chama decide o que guardar (a divisão do
 // jogador guarda tudo, a outra guarda a versão enxuta).
-function simulateDivisionRound(fixturesRound, resultsSoFar, health, userCtx = null) {
+function simulateDivisionRound(fixturesRound, resultsSoFar, health, userCtx = null, formationSeed = null) {
   const { unavailable, injuredCount } = unavailableMap(resultsSoFar);
-  const ctx = { ...(userCtx ?? {}), unavailable, injuredCount, health };
+  const ctx = { ...(userCtx ?? {}), unavailable, injuredCount, health, formationSeed };
   const matches = fixturesRound.map((m) => simulateMatch(m.home, m.away, ctx));
   const nextHealth = updateHealth(health, matches,
     userCtx ? { clubId: userCtx.clubId, tacticId: userCtx.tactic?.id } : null);
@@ -83,7 +83,7 @@ function tieWinner(tie) {
     + (leg.home === id ? leg.homeGoals : leg.awayGoals), 0);
   return goals(tie.worse) > goals(tie.better) ? tie.worse : tie.better;
 }
-function simulatePlayoff(sortedB, resultsB, health) {
+function simulatePlayoff(sortedB, resultsB, health, formationSeed = null) {
   const ties = playoffTies(sortedB);
   let results = resultsB;
   let currentHealth = health;
@@ -91,7 +91,8 @@ function simulatePlayoff(sortedB, resultsB, health) {
     const fixturesRound = ties.map((t) => leg === 1
       ? { home: t.worse, away: t.better }
       : { home: t.better, away: t.worse });
-    const sim = simulateDivisionRound(fixturesRound, results, currentHealth);
+    const sim = simulateDivisionRound(fixturesRound, results, currentHealth, null,
+      formationSeed == null ? null : `${formationSeed}:playoff${leg}`);
     currentHealth = sim.health;
     sim.matches.forEach((m, i) => { ties[i][leg === 1 ? "leg1" : "leg2"] = slimMatch(m); });
     results = [...results, sim.matches.map(slimMatch)];
@@ -145,6 +146,10 @@ function freshSeason(clubId, composition = INITIAL_COMPOSITION, carry = {}) {
     morale: carry.morale ?? 65, bonus: 0,
     tacticId: carry.tacticId ?? "equilibrio", phase: "preview", decisionDone: [], archived: false,
     formationId: carry.formationId ?? defaultFormationFor(clubId), lineupOverrides: {},
+    // Semente da temporada: torna a escolha situacional de formação da
+    // IA determinística por partida (pré-jogo = jogo) e diferente a
+    // cada temporada. Save antigo sem o campo usa a semente legada.
+    seasonSeed: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
     health: {},
     lastDecision: null,
   };
@@ -164,14 +169,14 @@ function migrateSeason(saved) {
   const otherResults = [];
   const rounds = Math.min(saved.round ?? 0, 38);
   for (let r = 0; r < rounds; r++) {
-    const sim = simulateDivisionRound(otherFixtures[r], otherResults, health);
+    const sim = simulateDivisionRound(otherFixtures[r], otherResults, health, null, `migracao:${r}`);
     health = sim.health;
     for (const m of sim.matches) otherTable = applyResult(otherTable, m);
     otherResults.push(sim.matches.map(slimMatch));
   }
   let sobeDesce = null;
   if ((saved.round ?? 0) >= 38) {
-    const playoff = simulatePlayoff(sortTable(otherTable), otherResults, health);
+    const playoff = simulatePlayoff(sortTable(otherTable), otherResults, health, "migracao");
     health = playoff.health;
     sobeDesce = computeSobeDesce(saved.table, otherTable, playoff);
   }
@@ -298,11 +303,20 @@ export default function App() {
     });
     const oppId = nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home;
     const oppClub = teamById[oppId];
-    const oppFormationId = defaultFormationFor(oppId);
+    // Formação situacional da IA nesta partida (retranca sobretudo
+    // contra superior), com a mesma semente que playRound usa — o
+    // pré-jogo mostra exatamente a formação que entra em campo.
+    const oppFormationId = aiFormationFor(oppId, season.clubId, {
+      seed: `${season.seasonSeed ?? "legado"}:${season.round}`,
+      isHome: nextFixture.home === oppId,
+    });
     return {
       [season.clubId]: infoFor(club, formationId, myLineup),
-      [oppId]: infoFor(oppClub, oppFormationId,
-        buildLineup(oppClub, oppFormationId, unavailableFor(oppId), {})),
+      [oppId]: {
+        ...infoFor(oppClub, oppFormationId,
+          buildLineup(oppClub, oppFormationId, unavailableFor(oppId), {})),
+        formationId: oppFormationId,
+      },
     };
   })();
 
@@ -386,7 +400,8 @@ function playRound() {
       formationId, lineupOverrides,
     };
     // Divisão do jogador: rodada completa com tudo guardado.
-    const simMine = simulateDivisionRound(fixtures[season.round], season.results, season.health ?? {}, ctx);
+    const formationSeed = `${season.seasonSeed ?? "legado"}:${season.round}`;
+    const simMine = simulateDivisionRound(fixtures[season.round], season.results, season.health ?? {}, ctx, formationSeed);
     const matches = simMine.matches;
     let health = simMine.health;
     let table = season.table;
@@ -394,7 +409,7 @@ function playRound() {
     // Outra divisão em paralelo, no mesmo clique (versão enxuta no save).
     let other = season.other;
     if (!isPlayoffRound && other) {
-      const simOther = simulateDivisionRound(other.fixtures[season.round], other.results, health);
+      const simOther = simulateDivisionRound(other.fixtures[season.round], other.results, health, null, formationSeed);
       health = simOther.health;
       let otherTable = other.table;
       for (const m of simOther.matches) otherTable = applyResult(otherTable, m);
@@ -437,7 +452,7 @@ function playRound() {
         const tableA = division === "A" ? table : other.table;
         const tableB = division === "B" ? table : other.table;
         const resultsB = division === "B" ? results : other.results;
-        const sim = simulatePlayoff(sortTable(tableB), resultsB, health);
+        const sim = simulatePlayoff(sortTable(tableB), resultsB, health, season.seasonSeed ?? "legado");
         health = sim.health;
         playoff = { ties: sim.ties };
         sobeDesce = computeSobeDesce(tableA, tableB, playoff);
@@ -662,7 +677,8 @@ function playRound() {
                 formations={{
                   [season.clubId]: formationId,
                   [nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]:
-                    defaultFormationFor(nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home),
+                    overallInfo[nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]?.formationId
+                      ?? defaultFormationFor(nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home),
                 }} />
               <LineupPanel
                 club={club} lineup={myLineup} formationId={formationId}

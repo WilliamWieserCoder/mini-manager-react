@@ -3,8 +3,9 @@
 // O jogador escolhe a formação e o jogo monta automaticamente os 11
 // melhores disponíveis para cada posição; depois ele pode trocar qualquer
 // titular por um reserva do mesmo setor. Suspenso sai sozinho do 11 e o
-// reserva entra. Os clubes da IA também têm formação (fixa por clube, para
-// o pré-jogo ser uma leitura do duelo) e montam o 11 automático deles.
+// reserva entra. Os clubes da IA também têm formação (repertório normal
+// do clube, com a linha de cinco como postura situacional contra
+// adversário superior — ver aiFormationFor) e montam o 11 automático.
 //
 // Efeito de cada formação é pequeno e visível (ataque/defesa em xG, meio em
 // pontos de posse), validado em simulação em massa: nenhuma formação é
@@ -110,18 +111,64 @@ export const FORMATIONS = [
 
 export const formationById = (id) => FORMATIONS.find((f) => f.id === id) ?? FORMATIONS[0];
 
-// Formação padrão de cada clube (a dos adversários da IA e a inicial do
-// clube do jogador, inclusive em save antigo sem o campo). As quatro
-// formações originais seguem distribuídas como antes; a linha de cinco
-// entra no repertório da IA sobretudo nos clubes mais fracos (força até
-// 68, alternando para não apagar a variedade), que são justamente os
-// que mais precisam jogar atrás. Neutralidade total: a regra é a mesma
-// para todos e nenhum clube é favorecido pelo nome.
+// Formação normal de cada clube (a inicial do clube do jogador,
+// inclusive em save antigo sem o campo, e o repertório propositivo da
+// IA): as quatro formações originais, distribuídas como antes. A linha
+// de cinco NÃO é padrão de ninguém — feedback do William em
+// 30/12/2026: clube fraco de retranca contra clube fraco não faz
+// sentido; a retranca é postura situacional da IA contra adversário
+// superior (aiFormationFor, abaixo), e escolha livre do jogador.
 export function defaultFormationFor(clubId) {
   const index = CLUBS.findIndex((c) => c.id === clubId);
-  const club = CLUBS[index];
-  if (club && club.strength <= 68 && index % 2 === 0) return "5-3-2";
   return FORMATIONS[(index < 0 ? 0 : index) % 4].id;
+}
+
+// Chance de a IA fechar a casinha no 5-3-2 numa partida, conforme a
+// diferença de força base para o adversário (feedback do William em
+// 30/12/2026: "se o time fraco vai jogar contra um time forte, aí sim
+// ele pode adotar essa postura; fraco contra fraco não precisa ser
+// retranca contra retranca"). Curva logística transparente, igual para
+// os 40 clubes: contra igual ou inferior, retranca é exceção (~2–6%);
+// a chance sobe com a superioridade do adversário e satura abaixo de
+// 75% — nem contra gigante é certeza, para o pré-jogo seguir tendo
+// leitura e surpresa. Fora de casa o clube fecha um pouco mais
+// (diferença efetiva +1,5), em casa um pouco menos (−1,5). Clube forte
+// quase nunca retranca, mas sem proibição artificial: a regra é a
+// mesma para todos, só a diferença de força muda.
+export function aiRetrancaChance(clubId, opponentId, isHome = true) {
+  const club = CLUBS.find((c) => c.id === clubId);
+  const opponent = CLUBS.find((c) => c.id === opponentId);
+  if (!club || !opponent) return 0;
+  const diff = opponent.strength - club.strength + (isHome ? -1.5 : 1.5);
+  return 0.01 + 0.74 / (1 + Math.exp(-(diff - 8) / 3));
+}
+
+// Sorteio determinístico por partida (hash FNV-1a da semente): com a
+// mesma semente, a escolha é sempre a mesma — é o que garante que a
+// formação mostrada no pré-jogo é exatamente a que a IA usa no jogo,
+// sem mudar a cada renderização. Sem semente (testes de balanceamento),
+// sorteia de verdade.
+function seededRoll(seed) {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < seed.length; i++) {
+    hash ^= seed.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  // Mistura final para espalhar sementes parecidas (rodadas vizinhas).
+  hash ^= hash >>> 16;
+  hash = Math.imul(hash, 0x45d9f3b);
+  hash ^= hash >>> 16;
+  return (hash >>> 0) / 4294967296;
+}
+
+// Formação da IA numa partida: 5-3-2 com a chance situacional acima;
+// senão, a formação normal do repertório do clube.
+export function aiFormationFor(clubId, opponentId, { seed = null, isHome = true } = {}) {
+  const chance = aiRetrancaChance(clubId, opponentId, isHome);
+  const roll = seed == null
+    ? Math.random()
+    : seededRoll(`${seed}|${clubId}|${opponentId}|${isHome ? "casa" : "fora"}`);
+  return roll < chance ? "5-3-2" : defaultFormationFor(clubId);
 }
 
 // Qualidade relativa de um jogador para montar o 11: titular do elenco na

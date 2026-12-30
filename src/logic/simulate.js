@@ -1,5 +1,5 @@
 import { teams as CLUBS, teamById, posGroup } from "../data/teams.js";
-import { buildLineup, defaultFormationFor, sectorOf, lineupOverall } from "./lineup.js";
+import { buildLineup, aiFormationFor, sectorOf, lineupOverall } from "./lineup.js";
 
 // Ajusta o desgaste individual (0.3) do elenco do jogador nas decisões de
 // bastidores: delta negativo recupera, positivo cansa. Sem health/clubId
@@ -650,7 +650,12 @@ export function simulateMatch(homeId, awayId, userCtx) {
   // Atualização 0.2: cada clube entra com formação e 11 titulares.
   // - Clube do jogador: formação e trocas manuais vêm do userCtx
   //   (formationId/lineupOverrides, salvos na temporada).
-  // - Clubes da IA: formação padrão do clube e 11 automático.
+  // - Clubes da IA: formação situacional (aiFormationFor) — repertório
+  //   normal do clube, com o 5-3-2 aparecendo sobretudo contra
+  //   adversário superior, nunca como padrão fixo de clube fraco
+  //   (feedback do William em 30/12/2026). A semente
+  //   (userCtx.formationSeed) torna a escolha determinística por
+  //   partida: o pré-jogo mostra exatamente a formação que entra aqui.
   // - userCtx.formations ({ [clubId]: formationId }) força a formação de
   //   qualquer clube (usado nos testes de balanceamento).
   // Suspensos (userCtx.unavailable: { [clubId]: [nomes] }) ficam fora de
@@ -659,15 +664,15 @@ export function simulateMatch(homeId, awayId, userCtx) {
   // do setor entra automaticamente no lugar. Só quem está no 11 participa
   // dos eventos (gol, assistência, cartão, craque); quem está no banco só
   // aparece entrando como substituto no segundo tempo.
-  const formationOf = (id) =>
+  const formationOf = (id, opponentId, isHome) =>
     userCtx?.formations?.[id]
     ?? (userCtx && id === userCtx.clubId && userCtx.formationId
       ? userCtx.formationId
-      : defaultFormationFor(id));
-  const lineupView = (club) => {
+      : aiFormationFor(id, opponentId, { seed: userCtx?.formationSeed ?? null, isHome }));
+  const lineupView = (club, opponentId, isHome) => {
     const lineup = buildLineup(
       club,
-      formationOf(club.id),
+      formationOf(club.id, opponentId, isHome),
       userCtx?.unavailable?.[club.id] ?? [],
       userCtx && club.id === userCtx.clubId ? userCtx.lineupOverrides ?? {} : {},
     );
@@ -685,8 +690,8 @@ export function simulateMatch(homeId, awayId, userCtx) {
       overall: lineupOverall(club, lineup),
     };
   };
-  const home = lineupView(teamById[homeId]);
-  const away = lineupView(teamById[awayId]);
+  const home = lineupView(teamById[homeId], awayId, true);
+  const away = lineupView(teamById[awayId], homeId, false);
   const homeAvgWear = averageWear(userCtx?.health, homeId, home.players);
   const awayAvgWear = averageWear(userCtx?.health, awayId, away.players);
   // IA escolhe a postura sentindo o próprio desgaste: quanto mais
