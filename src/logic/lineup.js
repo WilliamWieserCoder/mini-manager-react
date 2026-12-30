@@ -232,15 +232,31 @@ const TYPICAL_WEIGHT = {
   GOL: [1, 0.1], LD: [3, 2], ZAG: [2.4, 1.6], LE: [3, 1.7],
   VOL: [3.9, 2.5], MEI: [7.1, 4.5], PON: [8, 5.1], ATA: [10.1, 5.6],
 };
-// Quanto cada ponto de weight acima/abaixo do típico vale em overall.
-// Defesa tem weight em faixa estreita, então cada ponto vale mais.
-const WEIGHT_COEF = { GOL: 0, LD: 1.5, ZAG: 2, LE: 1.2, VOL: 1.5, MEI: 0.9, PON: 0.9, ATA: 0.9 };
+// Recalibração de 30/12/2026 (pedido do William: "recalibrada em todos os
+// times... achei bem desbalanceado" — Balbuena 81 acima de Carlos
+// Vinícius 80, destaque do Grêmio na temporada). Causa: o weight é
+// protagonismo em gol/assistência, não qualidade; a fórmula original
+// pagava caro por ele justamente na defesa (ZAG valia 2 por ponto, numa
+// faixa estreita de 2–3), então zagueiro/lateral acima do típico inflava
+// e virava o maior overall de vários clubes, enquanto o atacante de
+// destaque era achatado (ATA valia só 0,9). Correção na raiz, igual para
+// os 20 clubes: coeficiente defensivo bem menor, ofensivo maior, um
+// deslocamento pequeno por posição (destaque de ataque/meio fica acima
+// da força base; defesa sólida fica na força base) e teto de
+// protagonismo menor. Reserva: o protagonismo dele é comparado ao típico
+// de reserva, então entra com desconto (×0,6) para reserva de ataque não
+// encostar no titular só pelo weight.
+const WEIGHT_COEF = { GOL: 0, LD: 0.6, ZAG: 0.5, LE: 0.6, VOL: 0.8, MEI: 1, PON: 1, ATA: 1.1 };
+const POSITION_OFFSET = { GOL: -0.2, LD: -0.4, ZAG: -0.3, LE: -0.4, VOL: 0, MEI: 0.5, PON: 0.4, ATA: 0.6 };
 // Exceções manuais (lista curta, revisável): nomes cuja importância a
-// fórmula subestima. A trava da média continua valendo com elas.
+// fórmula subestima. A trava da média continua valendo com elas. Na
+// recalibração de 30/12/2026 os valores caíram (Neymar 6→3, Coutinho
+// 3→1,5, Gabigol 2→1): a fórmula nova já levanta o destaque de ataque,
+// então a exceção grande antiga estourava a régua dos outros clubes.
 const OVERALL_EXCEPTIONS = {
-  "santos:Neymar": 6,
-  "santos:Philippe Coutinho": 3,
-  "santos:Gabigol": 2,
+  "santos:Neymar": 3,
+  "santos:Philippe Coutinho": 1.5,
+  "santos:Gabigol": 1,
   "cruzeiro:Cássio": 2,
   "flamengo:Arrascaeta": 1,
 };
@@ -248,8 +264,11 @@ const OVERALL_EXCEPTIONS = {
 function rawOverall(club, player) {
   const typical = (TYPICAL_WEIGHT[player.pos] ?? [5, 3])[player.bench ? 1 : 0];
   const coef = WEIGHT_COEF[player.pos] ?? 0.9;
-  const protagonismo = Math.max(-3.5, Math.min(4, (player.weight - typical) * coef));
-  let value = club.strength + (player.bench ? -2.5 : 0.5) + protagonismo
+  let protagonismo = (player.weight - typical) * coef;
+  if (player.bench) protagonismo *= 0.6;
+  protagonismo = Math.max(-3, Math.min(3, protagonismo));
+  let value = club.strength + (player.bench ? -2.3 : 0.5)
+    + (POSITION_OFFSET[player.pos] ?? 0) + protagonismo
     + (OVERALL_EXCEPTIONS[`${club.id}:${player.name}`] ?? 0);
   // Goleiro reserva parte mais abaixo: é o posto com menos minutos do elenco.
   if (player.pos === "GOL" && player.bench) value -= 2;
