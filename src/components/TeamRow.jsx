@@ -1,11 +1,17 @@
 import { teamById } from "../data/teams.js";
 import { Crest } from "./Crest";
 
-export function TeamRow({ position, team, highlight }) {
+export function TeamRow({ position, team, highlight, division = "A" }) {
   const club = teamById[team.id];
   const gd = team.gf - team.ga;
   const played = team.wins + team.draws + team.losses;
-  const zone = position === 1 ? "zone-champion"
+  // 0.5: zonas da Série B — acesso direto (1º–2º), playoff de acesso
+  // (3º–6º) e Z4 (17º–20º, que nesta versão fica na B: sem Série C).
+  const zone = division === "B"
+    ? position <= 2 ? "zone-access"
+      : position <= 6 ? "zone-playoff"
+      : position >= 17 ? "zone-relegation" : ""
+    : position === 1 ? "zone-champion"
     : position <= 5 ? "zone-libertadores"
     : position <= 7 ? "zone-pre"
     : position <= 13 ? "zone-sula"

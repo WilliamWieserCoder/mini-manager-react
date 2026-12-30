@@ -70,8 +70,10 @@ export const clamp = (v, min = 0, max = 100) => Math.max(min, Math.min(max, Math
 const rand = (min, max) => min + Math.random() * (max - min);
 const ri = (min, max) => Math.floor(rand(min, max + 1));
 
-export function emptyTable() {
-  return CLUBS.map((c) => ({ id: c.id, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 }));
+// 0.5: a tabela é de uma divisão (20 clubes). Sem ids, cai na Série A
+// (compatibilidade com chamadas antigas).
+export function emptyTable(ids = CLUBS.map((c) => c.id)) {
+  return ids.map((id) => ({ id, points: 0, wins: 0, draws: 0, losses: 0, gf: 0, ga: 0 }));
 }
 
 export function sortTable(table) {
@@ -90,8 +92,8 @@ export function sortTable(table) {
 // casa para cada um, no máximo 2 seguidos do mesmo lado).
 // shuffle=false reproduz a tabela fixa antiga, para temporadas salvas antes
 // do sorteio continuarem exatamente como estavam.
-export function buildFixtures(shuffle = true) {
-  const ids = CLUBS.map((c) => c.id);
+export function buildFixtures(clubIds = CLUBS.map((c) => c.id), shuffle = true) {
+  const ids = [...clubIds];
   if (shuffle) {
     for (let i = ids.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -839,4 +841,6 @@ export function playerStats(results) {
 }
 
 export const money = (v) => `R$ ${v.toFixed(1).replace(".", ",")} mi`;
-export const initialPatrimonio = (club) => Math.round((club.strength - 58) * 4.5);
+// 0.5: piso de 10 para clube da Série B não começar zerado/negativo
+// (força 60 → 9 pela fórmula; o piso levanta para 10).
+export const initialPatrimonio = (club) => Math.max(10, Math.round((club.strength - 58) * 4.5));

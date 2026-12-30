@@ -265,12 +265,15 @@ tr.zone-libertadores td:first-child { border-left: 5px solid #22c55e; }
 tr.zone-pre td:first-child { border-left: 5px solid #38bdf8; }
 tr.zone-sula td:first-child { border-left: 5px solid #a78bfa; }
 tr.zone-relegation td:first-child { border-left: 5px solid #ef4444; }
+tr.zone-access td:first-child { border-left: 5px solid #22c55e; }
+tr.zone-playoff td:first-child { border-left: 5px solid #38bdf8; }
 tr.row-highlight { background: color-mix(in srgb, var(--theme-accent) 20%, transparent) !important; }
 .zone-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 14px; padding: 0; margin: 14px 0 0; font-size: 13px; color: #94a3b8; }
 .zone-legend.footer-legend { justify-content: center; margin: 0 0 14px; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 5px; }
 .dot.champion { background: #facc15; } .dot.libertadores { background: #22c55e; }
 .dot.pre { background: #38bdf8; } .dot.sula { background: #a78bfa; } .dot.relegation { background: #ef4444; }
+.dot.access { background: #22c55e; } .dot.playoff { background: #38bdf8; }
 
 .players { list-style: none; padding: 0; margin: 0; }
 .players li { display: flex; align-items: center; gap: 9px; padding: 7px 0; border-bottom: 1px solid rgba(148,163,184,.15); }
@@ -582,6 +585,8 @@ img { max-width: 100%; }
   tr.zone-pre td:first-child { background: #38bdf8; color: #082f49; border-left: 0; border-radius: 8px 0 0 8px; }
   tr.zone-sula td:first-child { background: #a78bfa; color: #2e1065; border-left: 0; border-radius: 8px 0 0 8px; }
   tr.zone-relegation td:first-child { background: #ef4444; color: #450a0a; border-left: 0; border-radius: 8px 0 0 8px; }
+  tr.zone-access td:first-child { background: #22c55e; color: #052e16; border-left: 0; border-radius: 8px 0 0 8px; }
+  tr.zone-playoff td:first-child { background: #38bdf8; color: #082f49; border-left: 0; border-radius: 8px 0 0 8px; }
   td.club-cell { white-space: normal; line-height: 1.25; min-width: 0; }
   td.club-cell .crest, td.club-cell .crest-fallback { width: 24px; height: 24px; margin-right: 7px; }
   .zone-legend { gap: 8px 12px; font-size: 12.5px; }
@@ -801,3 +806,20 @@ img { max-width: 100%; }
   border: 1px solid color-mix(in srgb, var(--theme-accent) 55%, transparent);
   border-radius: 8px; font-size: 14px; font-weight: 800; color: #fff;
 }
+
+/* 0.5 — Série B: alternador de divisão, sobe/desce e playoff. */
+.division-toggle { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
+.division-toggle button {
+  flex: 1 1 160px; padding: 12px 16px; border-radius: 12px; cursor: pointer;
+  background: rgba(148,163,184,.12); color: inherit; border: 1px solid rgba(148,163,184,.35);
+  font: inherit; font-weight: 700;
+}
+.division-toggle button.active { background: var(--theme-accent); color: var(--theme-accent-ink); border-color: var(--theme-accent); }
+.sobe-desce { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+.sobe-desce h3 { margin: 0 0 8px; }
+.sobe-desce ul { list-style: none; padding: 0; margin: 0; }
+.sobe-desce li { display: flex; align-items: center; gap: 9px; padding: 6px 0; border-bottom: 1px solid rgba(148,163,184,.15); font-weight: 600; }
+.sobe-desce li small { color: #94a3b8; font-weight: 400; }
+.playoff-box { border: 1px solid rgba(56,189,248,.45); border-radius: 14px; padding: 14px 16px; margin: 14px 0; background: rgba(56,189,248,.08); }
+.playoff-box h3 { margin-top: 0; }
+@media (max-width: 640px) { .sobe-desce { grid-template-columns: 1fr; } }

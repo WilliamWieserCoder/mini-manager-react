@@ -9,7 +9,7 @@
 // Efeito de cada formação é pequeno e visível (ataque/defesa em xG, meio em
 // pontos de posse), validado em simulação em massa: nenhuma formação é
 // botão de vitória, favorito continua favorito e zebra continua possível.
-import { teams as CLUBS } from "../data/teams.js";
+import { allTeams as CLUBS } from "../data/teams.js";
 
 // Setor de cada posição específica — a troca titular/reserva só acontece
 // dentro do mesmo setor.
@@ -95,7 +95,7 @@ export const formationById = (id) => FORMATIONS.find((f) => f.id === id) ?? FORM
 
 // Formação padrão de cada clube (a dos adversários da IA e a inicial do
 // clube do jogador, inclusive em save antigo sem o campo). Distribuída
-// igualmente entre os 20 clubes — neutralidade total, sem clube favorecido.
+// igualmente entre os 40 clubes — neutralidade total, sem clube favorecido.
 export function defaultFormationFor(clubId) {
   const index = CLUBS.findIndex((c) => c.id === clubId);
   return FORMATIONS[(index < 0 ? 0 : index) % FORMATIONS.length].id;

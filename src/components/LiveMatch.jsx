@@ -14,7 +14,7 @@ const SPEEDS = [1, 2, 4];
 // apito duplo na expulsão, apito triplo no fim e
 // amarelo sem som. Recarregar a página durante o timer só recomeça a
 // apresentação — a rodada já está salva e não é jogada de novo.
-export function LiveMatch({ match, round, clubId, onFinish }) {
+export function LiveMatch({ match, round, clubId, onFinish, label = null }) {
   const timeline = useMemo(() => buildTimeline(match), [match]);
   const [minute, setMinute] = useState(0);
   const [paused, setPaused] = useState(false);
@@ -97,8 +97,8 @@ export function LiveMatch({ match, round, clubId, onFinish }) {
   };
 
   return (
-    <section className="panel live" aria-label={`Partida ao vivo da rodada ${round}`}>
-      <p className="live-eyebrow">{ended ? "⏱️ Fim de jogo" : "🔴 Ao vivo"} · Rodada {round}</p>
+    <section className="panel live" aria-label={`Partida ao vivo: ${label ?? `rodada ${round}`}`}>
+      <p className="live-eyebrow">{ended ? "⏱️ Fim de jogo" : "🔴 Ao vivo"} · {label ?? `Rodada ${round}`}</p>
       <div className="matchup score-big live-score">
         <div><Crest club={home} size={56} /><strong>{home.name}</strong></div>
         <div className="big-score" aria-label={`Placar: ${home.name} ${score.home}, ${away.name} ${score.away}`}>

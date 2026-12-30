@@ -2,7 +2,7 @@ import { sortTable } from "../logic/simulate.js";
 import { TeamRow } from "./TeamRow";
 import { ZoneLegend } from "./ZoneLegend";
 
-export function StandingsTable({ teams, highlightId }) {
+export function StandingsTable({ teams, highlightId, division = "A" }) {
   const sorted = sortTable(teams);
   return (
     <div className="table-wrap">
@@ -12,11 +12,11 @@ export function StandingsTable({ teams, highlightId }) {
         </thead>
         <tbody>
           {sorted.map((team, index) => (
-            <TeamRow key={team.id} position={index + 1} team={team} highlight={team.id === highlightId} />
+            <TeamRow key={team.id} position={index + 1} team={team} highlight={team.id === highlightId} division={division} />
           ))}
         </tbody>
       </table>
-      <ZoneLegend />
+      <ZoneLegend division={division} />
     </div>
   );
 }

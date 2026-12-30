@@ -46,7 +46,15 @@ function streak(form, kind) {
   return n;
 }
 
-function zoneOf(position) {
+function zoneOf(position, division = "A") {
+  // 0.5: zonas da Série B.
+  if (division === "B") {
+    if (position === 1) return "líder da Série B";
+    if (position <= 2) return "zona de acesso direto";
+    if (position <= 6) return "zona de playoff de acesso";
+    if (position >= 17) return "Z4 da Série B";
+    return "meio da tabela da B";
+  }
   if (position === 1) return "líder";
   if (position <= 5) return "zona da Libertadores";
   if (position <= 7) return "zona da pré-Libertadores";
@@ -89,7 +97,7 @@ function splitRecord(results, clubId, asHome) {
 // overallInfo (0.4, opcional): { [clubId]: { inField, drop } } com o
 // overall em campo de cada lado e a queda por desfalque contra o 11 de
 // referência. Sem ele (chamada antiga), o favoritismo lê a força base.
-export function preMatchInfo({ fixture, table, results, round, overallInfo = {} }) {
+export function preMatchInfo({ fixture, table, results, round, overallInfo = {}, division = "A" }) {
   const home = teamById[fixture.home];
   const away = teamById[fixture.away];
   const sorted = sortTable(table);
@@ -182,7 +190,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {} 
       const club = teamById[bestAttack.id];
       const rival = club.id === home.id ? away : home;
       add("ataque", 60, pick([
-        `${Art(club)} ${club.name} tem o melhor ataque do Brasileirão até aqui, com ${plural(bestAttack.gf, "gol marcado", "gols marcados")} — a defesa ${doClub(rival)} que se cuide.`,
+        `${Art(club)} ${club.name} tem o melhor ataque do campeonato até aqui, com ${plural(bestAttack.gf, "gol marcado", "gols marcados")} — a defesa ${doClub(rival)} que se cuide.`,
         `Ninguém balança mais as redes que ${art(club)} ${club.name}: já são ${plural(bestAttack.gf, "gol", "gols")} no campeonato.`,
       ]));
     }
@@ -190,7 +198,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {} 
       const club = teamById[bestDefense.id];
       add("defesa", 60, pick([
         `A defesa menos vazada do campeonato é ${doClub(club)}: só ${plural(bestDefense.ga, "gol sofrido", "gols sofridos")} em ${plural(played, "rodada", "rodadas")}. Furar esse bloqueio é missão das mais ingratas.`,
-        `Muralha: ${art(club)} ${club.name} sofreu apenas ${plural(bestDefense.ga, "gol", "gols")} até aqui, a melhor marca defensiva do Brasileirão.`,
+        `Muralha: ${art(club)} ${club.name} sofreu apenas ${plural(bestDefense.ga, "gol", "gols")} até aqui, a melhor marca defensiva do campeonato.`,
       ]));
     }
 
@@ -248,7 +256,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {} 
     }
 
     // Confronto anterior na temporada (returno).
-    if (round > 19) {
+    if (round > 19 && round <= 38) {
       const firstLeg = results[round - 20]?.find((m) =>
         (m.home === home.id && m.away === away.id) || (m.home === away.id && m.away === home.id));
       if (firstLeg) {
@@ -278,7 +286,33 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {} 
   const topZone = (pos) => pos <= 5;
   const dropZone = (pos) => pos >= 17;
   let stakes;
-  if (round === 38) {
+  if (round > 38) {
+    stakes = round === 39
+      ? "Playoff de acesso, jogo de ida: quem sair na frente leva a vantagem para a volta — e empate no agregado premia o melhor colocado na tabela."
+      : "Playoff de acesso, jogo de volta: é hoje que se decide quem sobe para a Série A. Sem rede de proteção.";
+  } else if (division === "B" && round === 38) {
+    stakes = pick([
+      "Rodada final da Série B: acesso direto, playoff e o Z4 se decidem hoje.",
+      "Última rodada da B: depois do apito final, quem sobe e quem vai ao playoff estará definido.",
+    ]);
+  } else if (division === "B" && round >= 34) {
+    stakes = pick([
+      "Reta final da Série B: cada ponto vale ouro na briga pelo acesso e pelo playoff.",
+      "Faltam poucas rodadas na B e não há margem para erro — é jogo de decisão pelo acesso.",
+    ]);
+  } else if (division === "B" && homePos <= 6 && awayPos <= 6 && played >= 5) {
+    stakes = pick([
+      "Confronto direto pelo acesso: os dois estão na zona de subida/playoff e quem vencer ganha força na briga para voltar à Série A.",
+      "Jogo de seis pontos na parte de cima da B: vencer aqui é abrir distância de um rival direto pelo acesso.",
+    ]);
+  } else if (division === "B" && homePos >= 15 && awayPos >= 15 && played >= 5) {
+    stakes = pick([
+      "Confronto direto na parte de baixo da B: perder aqui complica — e muito — a vida na tabela.",
+      "Jogo de seis pontos contra o Z4 da Série B: quem vencer respira; quem perder, afunda.",
+    ]);
+  } else if (division === "B" && ((homePos <= 6 && awayPos >= 15) || (awayPos <= 6 && homePos >= 15)) && played >= 5) {
+    stakes = "Extremos da tabela da B se encontram: um briga pelo acesso, o outro para fugir do Z4. Motivação não falta de nenhum lado.";
+  } else if (round === 38) {
     stakes = pick([
       "Rodada final! É o último capítulo da temporada: título, vagas continentais e rebaixamento se decidem hoje.",
       "Última rodada do campeonato: depois do apito final, não há mais conserto. É tudo ou nada.",
@@ -298,6 +332,11 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {} 
     stakes = pick([
       "Duelo direto na parte de cima: os dois estão na zona da Libertadores e quem vencer ganha força na briga pelo topo.",
       "Confronto de G5: vencer aqui é abrir distância de um rival direto na corrida continental.",
+    ]);
+  } else if (homePos >= 15 && awayPos >= 15 && round >= 30) {
+    stakes = pick([
+      "Confronto direto contra o rebaixamento, jogo de seis pontos: quem vencer respira; quem perder fica a um passo da Série B.",
+      "Na reta final, duelo de quem briga para não cair: perder aqui pode significar um ano inteiro na Série B.",
     ]);
   } else if (dropZone(homePos) && dropZone(awayPos) && played >= 5) {
     stakes = pick([
@@ -353,8 +392,8 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {} 
     favoriteText,
     stakes,
     curiosities,
-    home: { club: home, position: homePos, row: homeRow, form: recentForm(results, home.id), zone: zoneOf(homePos), overall: homeOverall, overallDrop: overallInfo[home.id]?.drop ?? 0 },
-    away: { club: away, position: awayPos, row: awayRow, form: recentForm(results, away.id), zone: zoneOf(awayPos), overall: awayOverall, overallDrop: overallInfo[away.id]?.drop ?? 0 },
+    home: { club: home, position: homePos, row: homeRow, form: recentForm(results, home.id), zone: zoneOf(homePos, division), overall: homeOverall, overallDrop: overallInfo[home.id]?.drop ?? 0 },
+    away: { club: away, position: awayPos, row: awayRow, form: recentForm(results, away.id), zone: zoneOf(awayPos, division), overall: awayOverall, overallDrop: overallInfo[away.id]?.drop ?? 0 },
     played,
   };
 }

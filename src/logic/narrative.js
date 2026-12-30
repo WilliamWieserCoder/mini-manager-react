@@ -23,6 +23,17 @@ const CLASSICS = {
   "palmeiras|santos": "clássico da saudade",
   "palmeiras|sao-paulo": "Choque-Rei",
   "santos|sao-paulo": "San-São",
+  // 0.5: clássicos da Série B.
+  "atletico-go|goias": "clássico goiano",
+  "goias|vila-nova": "clássico goiano",
+  "atletico-go|vila-nova": "clássico goiano",
+  "nautico|sport": "clássico dos clássicos",
+  "avai|figueirense": "clássico catarinense",
+  "crb|csa": "clássico das multidões",
+  "america-mg|atletico-mg": "clássico mineiro",
+  "america-mg|cruzeiro": "clássico mineiro",
+  "ceara|fortaleza": "Clássico-Rei",
+  "botafogo-sp|ponte-preta": "clássico do interior paulista",
 };
 
 export function classicName(homeId, awayId) {
@@ -30,7 +41,7 @@ export function classicName(homeId, awayId) {
 }
 
 // Artigo definido de cada clube ("o Grêmio", "a Chapecoense", "a Vitória").
-const FEMININE = new Set(["chapecoense", "vitoria"]);
+const FEMININE = new Set(["chapecoense", "vitoria", "ponte-preta"]);
 export const art = (club) => (FEMININE.has(club.id) ? "a" : "o");
 export const Art = (club) => (FEMININE.has(club.id) ? "A" : "O");
 export const doClub = (club) => `${FEMININE.has(club.id) ? "da" : "do"} ${club.name}`;
@@ -65,7 +76,7 @@ const fmt = (v) => String(v).replace(".", ",");
 
 export function matchNarrative(match, context = {}) {
   if (!match || !teamById[match.home] || !teamById[match.away]) return null;
-  const { clubId = null, round = null, position = null, points = null, history = null } = context;
+  const { clubId = null, round = null, position = null, points = null, history = null, division = "A" } = context;
   const home = teamById[match.home];
   const away = teamById[match.away];
   const hg = match.homeGoals ?? 0;
@@ -673,6 +684,10 @@ export function matchNarrative(match, context = {}) {
     ]));
   } else if (round === 20) {
     closing.push("Começou o returno — agora cada ponto vale em dobro na cabeça de quem está na tabela.");
+  } else if (round > 38) {
+    closing.push(round === 39
+      ? "Playoff de acesso, jogo de ida: a vaga na Série A se decide na volta — e ninguém quer ficar pelo caminho."
+      : "Playoff de acesso decidido: quem venceu, carimbou o passaporte para a Série A.");
   } else if (round === 38) {
     closing.push(pick([
       "Na rodada final, cada lance valia uma temporada inteira — e foi assim que a história se escreveu.",
@@ -686,7 +701,13 @@ export function matchNarrative(match, context = {}) {
   }
   if (clubId && position && teamById[clubId]) {
     const mine = teamById[clubId];
-    const zone = position === 1 ? "na liderança do campeonato"
+    const zone = division === "B"
+      ? position === 1 ? "na liderança da Série B"
+        : position <= 2 ? "na zona de acesso direto à Série A"
+        : position <= 6 ? "na zona de playoff de acesso"
+        : position >= 17 ? "no Z4 da Série B, precisando reagir"
+        : "no meio da tabela da B"
+      : position === 1 ? "na liderança do campeonato"
       : position <= 5 ? "na zona de classificação para a Libertadores"
       : position <= 7 ? "na zona da pré-Libertadores"
       : position <= 13 ? "na zona da Sul-Americana"
