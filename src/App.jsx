@@ -12,7 +12,7 @@ import {
   medicalStateForNextRound, updateHealth, wearOf, wearLabel, averageWear, pressureEfficiency,
 } from "./logic/simulate.js";
 import { matchNarrative } from "./logic/narrative.js";
-import { FORMATIONS, buildLineup, defaultFormationFor, aiFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
+import { FORMATIONS, buildLineup, defaultFormationFor, aiFormationFor, formationById, swapOptions, restSwapCandidate, exactPositionOfSlot, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
 import {
   CUP_IDS, CUP_NAMES, createCups, pendingPlayerCupStage, dueAutoStages, completeCupStage,
@@ -1584,9 +1584,10 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
   const teamOverall = lineupOverall(club, lineup);
   // Facilitador de descanso (pedido do William): titulares cansados
   // (desgaste 55%+, mesmo limiar do aviso no campo) com o reserva
-  // descansado que entraria num clique só — nome, overall e desgaste de
-  // quem entra aparecem no botão, antes de clicar. Sem reserva descansado
-  // no setor, a linha explica e não troca ninguém.
+  // descansado DA POSIÇÃO EXATA da vaga que entraria num clique só —
+  // nome, posição, overall e desgaste de quem entra aparecem no botão,
+  // antes de clicar. Sem reserva descansado da posição, a linha explica
+  // e não troca ninguém (nada de improvisar lateral de zagueiro).
   const wearByName = health?.[club.id] ?? {};
   const wornStarters = lineup.starters
     .map(({ slot, player }) => ({
@@ -1663,18 +1664,18 @@ function LineupPanel({ club, lineup, formationId, selectedSlot, setSelectedSlot,
           {wornStarters.length > 0 && (
             <div className="rest-box">
               <h4>🔋 Descanso rápido</h4>
-              <p className="hint">Titular cansado descansa com um clique e entra o reserva mais descansado do setor:</p>
+              <p className="hint">Titular cansado descansa com um clique e entra o reserva mais descansado da mesma posição:</p>
               <div className="rest-options">
                 {wornStarters.map(({ slot, player, wear, candidate }) => candidate ? (
                   <button key={slot.key} className="rest-option"
-                    aria-label={`Descansar ${player.name}, desgaste ${wear}%. Entra ${candidate.name}, overall ${playerOverall(club, candidate)}, desgaste ${wearOf(health, club.id, candidate.name)}%.`}
+                    aria-label={`Descansar ${player.name} (${slot.pos}), desgaste ${wear}%. Entra ${candidate.name} (${candidate.pos}), overall ${playerOverall(club, candidate)}, desgaste ${wearOf(health, club.id, candidate.name)}%.`}
                     onClick={() => onSwap(slot.key, candidate.name, player.name)}>
-                    <span>⇄ Descansar <strong>{player.name}</strong> ({wear}%)</span>
-                    <span className="rest-in">entra {candidate.name} · overall {playerOverall(club, candidate)} · desgaste {wearOf(health, club.id, candidate.name)}%</span>
+                    <span>⇄ Descansar <strong>{player.name}</strong> ({slot.pos} · {wear}%)</span>
+                    <span className="rest-in">entra {candidate.name} ({candidate.pos}) · overall {playerOverall(club, candidate)} · desgaste {wearOf(health, club.id, candidate.name)}%</span>
                   </button>
                 ) : (
                   <p key={slot.key} className="rest-none">
-                    {player.name} ({wear}%) — sem reserva descansado disponível no setor {SECTOR_LABELS[slot.sector].toLowerCase()} para descansar agora.
+                    {player.name} ({slot.pos} · {wear}%) — sem reserva descansado da posição {exactPositionOfSlot(slot)} para descansar agora. Troca manual continua livre, tocando no titular no campo.
                   </p>
                 ))}
               </div>
