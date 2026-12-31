@@ -4,6 +4,7 @@ import { StandingsTable } from "./components/StandingsTable";
 import { ZoneLegend } from "./components/ZoneLegend";
 import { Crest } from "./components/Crest";
 import { LiveMatch } from "./components/LiveMatch";
+import { PenaltyShootout } from "./components/PenaltyShootout";
 import {
   TACTICS, DECISIONS, DECISIONS_ENABLED, buildFixtures, emptyTable, simulateMatch,
   applyResult, sortTable, playerStats, money, initialPatrimonio, clamp, assistLeader,
@@ -821,6 +822,12 @@ function playRound() {
         match: mine,
         label: `${cup.name} · ${stage.slotLabel}`,
         note: notes.join(" ") || null,
+        // Disputa de pênaltis do confronto do jogador: depois do timer,
+        // ela é apresentada cobrança a cobrança (bolinhas verde/
+        // vermelha) antes do relatório — nada de decidir em silêncio.
+        pens: decidedTie?.pens?.kicks
+          ? { homeId: decidedTie.home, awayId: decidedTie.away, ...decidedTie.pens }
+          : null,
       },
     });
     setTab("jogo");
@@ -1005,6 +1012,15 @@ function playRound() {
         <div className="live-wrap" hidden={tab !== "jogo"}>
           <LiveMatch match={lastMatch} round={season.round} clubId={season.clubId}
             label={season.lastPlayed?.label ?? `Série ${division} · Rodada ${season.round}`}
+            onFinish={() => setSeason({ ...season, phase: season.lastPlayed?.pens ? "pens" : "report" })} />
+        </div>
+      )}
+
+      {season.phase === "pens" && season.lastPlayed?.pens && (
+        <div className="live-wrap" hidden={tab !== "jogo"}>
+          <PenaltyShootout pens={season.lastPlayed.pens}
+            homeId={season.lastPlayed.pens.homeId} awayId={season.lastPlayed.pens.awayId}
+            clubId={season.clubId} label={season.lastPlayed.label}
             onFinish={() => setSeason({ ...season, phase: "report" })} />
         </div>
       )}

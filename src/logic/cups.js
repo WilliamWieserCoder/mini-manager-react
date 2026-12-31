@@ -34,6 +34,7 @@
 // partidas em si usa o mesmo motor da liga (simulateMatch).
 
 import { teamById, guestTeams, foreignTeams } from "../data/teams.js";
+import { playerOverall } from "./lineup.js";
 
 export const CUP_IDS = ["copaBrasil", "libertadores", "sulAmericana"];
 
@@ -322,22 +323,81 @@ export function dueAutoStages(cups, leagueRound, clubId, force = false) {
   return due.sort((a, b) => a.stage.afterRound - b.stage.afterRound);
 }
 
-// Pênaltis: disputa enxuta com leve peso da força. Devolve placar da
-// disputa e vencedor; nunca empata.
+// Pênaltis: disputa cobrança a cobrança, do jeito que William pediu
+// para ver na tela (31/12/2026 — antes o vencedor era sorteado em
+// silêncio e "não aconteceu nada"). Série de 5 cobranças alternadas,
+// encerrando antes se a conta fechar (regra real), e morte súbita em
+// pares se empatar nas 5. Cada cobrança registra batedor, goleiro
+// adversário, desfecho (gol/defesa/fora) e placar parcial — é essa
+// lista que a tela apresenta com as bolinhas verde/vermelha, e o
+// vencedor dela é quem avança no chaveamento (uma fonte só).
+// Conversão realista: base de 73% com o overall do batedor contra o do
+// goleiro pesando um pouco (0,4 ponto percentual por ponto de overall,
+// teto/piso para nunca virar certeza nem loteria).
+function penaltyTakers(club) {
+  const rank = (p) => (p.pos === "GOL" ? 2 : p.bench ? 1 : 0);
+  return [...club.players].sort((a, b) =>
+    rank(a) - rank(b) || b.weight - a.weight);
+}
+
+function penaltyKeeper(club) {
+  return club.players.find((p) => p.pos === "GOL" && !p.bench)
+    ?? club.players.find((p) => p.pos === "GOL")
+    ?? club.players[0];
+}
+
 export function shootout(homeId, awayId) {
-  const edge = (teamById[homeId].strength - teamById[awayId].strength) / 100;
-  let home = 0, away = 0;
-  for (let kick = 0; kick < 5; kick++) {
-    if (Math.random() < 0.72 + edge) home++;
-    if (Math.random() < 0.72 - edge) away++;
+  const clubs = { home: teamById[homeId], away: teamById[awayId] };
+  const takers = { home: penaltyTakers(clubs.home), away: penaltyTakers(clubs.away) };
+  const keepers = { home: penaltyKeeper(clubs.home), away: penaltyKeeper(clubs.away) };
+  const taken = { home: 0, away: 0 };
+  const score = { home: 0, away: 0 };
+  const kicks = [];
+
+  const takeKick = (side) => {
+    const other = side === "home" ? "away" : "home";
+    const taker = takers[side][taken[side] % takers[side].length];
+    const keeper = keepers[other];
+    const edge = (playerOverall(clubs[side], taker)
+      - playerOverall(clubs[other], keeper)) * 0.004;
+    const chance = Math.max(0.58, Math.min(0.88, 0.73 + edge));
+    const scored = Math.random() < chance;
+    taken[side]++;
+    if (scored) score[side]++;
+    kicks.push({
+      side,
+      player: taker.name,
+      keeper: keeper.name,
+      scored,
+      // Erro vira defesa do goleiro na maioria das vezes; o resto é
+      // cobrança pra fora/na trave.
+      detail: scored ? "gol" : Math.random() < 0.65 ? "defesa" : "fora",
+      homeScore: score.home,
+      awayScore: score.away,
+    });
+  };
+
+  // Série de 5: para assim que o time atrás não alcança mais.
+  let decided = false;
+  for (let round = 0; round < 5 && !decided; round++) {
+    for (const side of ["home", "away"]) {
+      takeKick(side);
+      const other = side === "home" ? "away" : "home";
+      if (score[side] > score[other] + (5 - taken[other])) { decided = true; break; }
+      if (score[other] > score[side] + (5 - taken[side])) { decided = true; break; }
+    }
   }
-  while (home === away) {
-    const h = Math.random() < 0.72 + edge;
-    const a = Math.random() < 0.72 - edge;
-    if (h) home++;
-    if (a) away++;
+  // Morte súbita: pares de cobranças até um converter e o outro não.
+  while (score.home === score.away) {
+    takeKick("home");
+    takeKick("away");
   }
-  return { home, away, winner: home > away ? homeId : awayId };
+  return {
+    home: score.home,
+    away: score.away,
+    winner: score.home > score.away ? homeId : awayId,
+    kicks,
+  };
 }
 
 // Tabela de um grupo continental a partir dos jogos já disputados.
@@ -454,16 +514,32 @@ export function completeCupStage(cups, cupId, stageId, matchesByTieId, clubId) {
       else if (goalsSecond > goalsFirst) tie.winner = tie.home;
       else {
         const pens = shootout(tie.home, tie.away);
-        tie.pens = { home: pens.home, away: pens.away };
+        // Cobranças guardadas só no confronto do jogador (é a disputa
+        // que ele assiste); entre clubes da IA fica o placar, que o
+        // chaveamento mostra como "pênaltis X x Y".
+        tie.pens = {
+          home: pens.home, away: pens.away,
+          ...(tie.home === clubId || tie.away === clubId ? { kicks: pens.kicks } : {}),
+        };
         tie.winner = pens.winner;
       }
+    } else if (stage.leg === 1) {
+      // Ida não decide nada: só registra o placar para o agregado da
+      // volta (antes, empate na ida disparava uma disputa escondida).
+      tie.leg1 = match;
     } else {
       tie.leg1 = match;
       if (match.homeGoals > match.awayGoals) tie.winner = tie.home;
       else if (match.awayGoals > match.homeGoals) tie.winner = tie.away;
       else {
         const pens = shootout(tie.home, tie.away);
-        tie.pens = { home: pens.home, away: pens.away };
+        // Cobranças guardadas só no confronto do jogador (é a disputa
+        // que ele assiste); entre clubes da IA fica o placar, que o
+        // chaveamento mostra como "pênaltis X x Y".
+        tie.pens = {
+          home: pens.home, away: pens.away,
+          ...(tie.home === clubId || tie.away === clubId ? { kicks: pens.kicks } : {}),
+        };
         tie.winner = pens.winner;
       }
     }
