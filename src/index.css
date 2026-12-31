@@ -62,7 +62,12 @@ button:disabled { opacity: .45; cursor: not-allowed; }
 .club-card:hover { transform: translateY(-3px); border-color: var(--club); }
 .club-card span { color: #94a3b8; font-size: 13px; }
 
-.crest { object-fit: contain; }
+/* Escudo original: quadrado fixo, sem distorcer, com halo claro sutil para
+   escudo escuro (Athletico, Maringá, Criciúma...) não sumir no tema escuro. */
+.crest {
+  object-fit: contain; flex: none; vertical-align: middle;
+  filter: drop-shadow(0 0 2px rgba(255, 255, 255, .35));
+}
 .crest-fallback {
   display: inline-flex; align-items: center; justify-content: center; flex: none;
   border-radius: 50% 50% 50% 50% / 42% 42% 58% 58%;

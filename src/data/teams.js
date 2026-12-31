@@ -1,7 +1,8 @@
 // Clubes das Séries A e B 2026 (20 + 20; a Série C e os clubes de copa
 // vivem em extraTeams.js), com cidade, cores do tema (color = principal,
-// color2 = secundária, accent/accentInk = destaque e texto sobre ele), escudo (Wikimedia,
-// com fallback visual no componente Crest) e principais jogadores reais.
+// color2 = secundária, accent/accentInk = destaque e texto sobre ele) e
+// principais jogadores reais. Escudos originais de todos os clubes em
+// data/crests.js; o campo crest daqui é legado/fallback do Crest.
 const crest = (file) =>
   `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=160`;
 
