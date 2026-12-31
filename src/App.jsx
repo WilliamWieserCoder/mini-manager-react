@@ -14,7 +14,7 @@ import { matchNarrative } from "./logic/narrative.js";
 import { FORMATIONS, buildLineup, defaultFormationFor, aiFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
 import {
-  CUP_IDS, createCups, pendingPlayerCupStage, dueAutoStages, completeCupStage,
+  CUP_IDS, CUP_NAMES, createCups, pendingPlayerCupStage, dueAutoStages, completeCupStage,
   continentalQualifiers, cupMatchesByStage, cupsSummary, cupPhaseReached, groupTable,
 } from "./logic/cups.js";
 
@@ -446,7 +446,12 @@ export default function App() {
   // null = divisão do jogador; resetam ao trocar de clube/temporada.
   const [chooseDivision, setChooseDivision] = useState("A");
   const [tableDivision, setTableDivision] = useState(null);
+  // Artilharia: divisão (A/B/C) ou copa (copaBrasil/libertadores/
+  // sulAmericana); null = divisão do jogador.
   const [statsDivision, setStatsDivision] = useState(null);
+  // Filtro da aba Copas: uma competição por vez, direto no chaveamento
+  // dela. Começa na Copa do Brasil, que existe toda temporada.
+  const [cupFilter, setCupFilter] = useState("copaBrasil");
   const tabsRef = useRef(null);
 
   useEffect(() => {
@@ -474,6 +479,19 @@ export default function App() {
     }
     return out;
   }, [season, stats]);
+  // Artilharia das copas: os gols/assistências já ficam guardados nos
+  // eventos de cada confronto (leg1/leg2), então a lista sai derivada do
+  // estado da copa — sem campo novo no save e contando também as fases
+  // já jogadas em carreira em andamento. cupMatchesByStage evita contar
+  // a ida duas vezes (a volta carrega o leg1 para o agregado).
+  const statsByCup = useMemo(() => {
+    const out = {};
+    for (const cupId of CUP_IDS) {
+      const cup = season?.cups?.[cupId];
+      out[cupId] = cup ? playerStats(cupMatchesByStage(cup)) : null;
+    }
+    return out;
+  }, [season]);
   const division = season?.division ?? "A";
   const fixtures = season?.fixtures ?? LEGACY_FIXTURES;
   const finished = !!season && season.round >= 38 && !!season.sobeDesce;
@@ -597,6 +615,7 @@ export default function App() {
     setSelectedSlot(null);
     setTableDivision(null);
     setStatsDivision(null);
+    setCupFilter("copaBrasil");
     setSeason(freshSeason(clubId));
     setTab("jogo");
   }
@@ -609,6 +628,7 @@ export default function App() {
     setSelectedSlot(null);
     setTableDivision(null);
     setStatsDivision(null);
+    setCupFilter("copaBrasil");
     setSeason(freshSeason(season.clubId, season.sobeDesce.nextComposition, {
       patrimonio: season.patrimonio,
       formationId,
@@ -1233,24 +1253,41 @@ function playRound() {
       })()}
 
       {tab === "copas" && (
-        <CupsPanel season={season} club={club} />
+        <CupsPanel season={season} club={club} selected={cupFilter} onSelect={setCupFilter} />
       )}
 
       {tab === "artilharia" && (() => {
         const shown = statsDivision ?? division;
-        const shownStats = statsByDivision[shown] ?? { scorers: [], assists: [] };
+        const isCup = CUP_IDS.includes(shown);
+        const shownStats = isCup ? statsByCup[shown] : statsByDivision[shown];
+        const competitionLabel = isCup ? `da ${CUP_NAMES[shown]}` : `da Série ${shown}`;
         return (
         <section className="panel">
-          <div className="division-toggle" role="group" aria-label="Divisão da artilharia">
-            {[["A", "Série A"], ["B", "Série B"], ["C", "Série C"]].map(([id, label]) => (
+          <div className="division-toggle competition-toggle" role="group" aria-label="Competição da artilharia">
+            {[["A", "Série A"], ["B", "Série B"], ["C", "Série C"],
+              ...CUP_IDS.map((id) => [id, CUP_NAMES[id]])].map(([id, label]) => {
+              const mine = id === division
+                || season.cups?.[id]?.participants.includes(season.clubId);
+              return (
               <button key={id} className={shown === id ? "active" : ""} aria-pressed={shown === id}
-                onClick={() => setStatsDivision(id)}>{label}{id === division ? " (seu clube)" : ""}</button>
-            ))}
+                onClick={() => setStatsDivision(id)}>{label}{mine ? " (seu clube)" : ""}</button>
+              );
+            })}
           </div>
+          {isCup && !shownStats ? (
+            <p className="hint">
+              {season.cups
+                ? `A ${CUP_NAMES[shown]} começa no segundo ano da carreira, para quem se classificou na temporada anterior: o G6 da Série A vai para a Libertadores e do 7º ao 12º para a Sul-Americana, com o campeão da Copa do Brasil empurrando a fila. Nesta temporada, a artilharia continental ainda não existe.`
+                : "Esta temporada começou antes das copas entrarem no jogo, então a artilharia das copas estreia na próxima temporada."}
+            </p>
+          ) : (
           <div className="two-col">
-            <PlayerList title={`⚽ Artilharia da Série ${shown}`} rows={shownStats.scorers} field="goals" suffix="gols" />
-            <PlayerList title={`🎯 Assistências da Série ${shown}`} rows={shownStats.assists} field="assists" suffix="assist." />
+            <PlayerList title={`⚽ Artilharia ${competitionLabel}`} rows={shownStats?.scorers ?? []} field="goals" suffix="gols"
+              emptyText={isCup ? "Ainda sem gols nesta copa — os artilheiros aparecem aqui conforme as fases forem jogadas." : undefined} />
+            <PlayerList title={`🎯 Assistências ${competitionLabel}`} rows={shownStats?.assists ?? []} field="assists" suffix="assist."
+              emptyText={isCup ? "Ainda sem assistências nesta copa — elas aparecem aqui conforme as fases forem jogadas." : undefined} />
           </div>
+          )}
         </section>
         );
       })()}
@@ -1403,13 +1440,29 @@ function CupPreMatch({ cup, stage, tie, clubId, discipline = {}, medical = { inj
   );
 }
 
-// Aba Copas: chaveamento desenhado fase a fase, grupos continentais,
-// convidados sorteados e campeão de cada copa.
-function CupsPanel({ season, club }) {
+// Aba Copas: filtro por competição (mesmo padrão dos alternadores de
+// divisão) e o chaveamento desenhado fase a fase da copa escolhida,
+// com grupos continentais, convidados sorteados e campeão. Copa que
+// ainda não existe na temporada (continental na primeira temporada da
+// carreira, ou temporada migrada de save antigo) mostra a explicação
+// em vez de chaveamento vazio.
+function CupsPanel({ season, club, selected, onSelect }) {
+  const toggle = (
+    <div className="division-toggle competition-toggle" role="group" aria-label="Competição das copas">
+      {CUP_IDS.map((id) => {
+        const mine = season.cups?.[id]?.participants.includes(season.clubId);
+        return (
+          <button key={id} className={selected === id ? "active" : ""} aria-pressed={selected === id}
+            onClick={() => onSelect(id)}>{CUP_NAMES[id]}{mine ? " (seu clube)" : ""}</button>
+        );
+      })}
+    </div>
+  );
   if (!season.cups) {
     return (
       <section className="panel">
         <h2>🏆 Copas</h2>
+        {toggle}
         <p className="hint">
           Esta temporada começou antes das copas entrarem no jogo, então elas estreiam na próxima:
           Copa do Brasil com os 60 clubes das Séries A, B e C mais 4 convidados regionais sorteados,
@@ -1419,6 +1472,7 @@ function CupsPanel({ season, club }) {
       </section>
     );
   }
+  const selectedCup = season.cups[selected] ?? null;
   const tieLine = (cup, stage, tie) => {
     const played = stage.leg === 2 ? tie.leg2 : tie.leg1;
     const mine = tie.home === season.clubId || tie.away === season.clubId;
@@ -1437,65 +1491,65 @@ function CupsPanel({ season, club }) {
       </li>
     );
   };
+  const cup = selectedCup;
+  const phase = cup ? cupPhaseReached(cup, season.clubId) : null;
   return (
     <section className="panel">
       <h2>🏆 Copas da temporada</h2>
+      {toggle}
       <p className="hint">
         Fases intercaladas entre as rodadas do Brasileirão. Jogo de copa cansa e lesiona igual jogo de
         liga; suspensão por cartão vale dentro de cada competição. Premiação em patrimônio por fase —
         continental paga mais que a Copa do Brasil.
       </p>
-      {CUP_IDS.filter((id) => season.cups[id]).map((cupId) => {
-        const cup = season.cups[cupId];
-        const phase = cupPhaseReached(cup, season.clubId);
-        return (
-          <div key={cupId} className="cup-box">
-            <h3>{cup.name}{cup.champion ? ` — campeão: ${teamById[cup.champion].name} 🏆` : ""}</h3>
-            {cupId === "copaBrasil" && cup.guests && (
-              <p className="hint">64 clubes: os 60 de A+B+C e os convidados regionais sorteados: {cup.guests.map((id) => teamById[id].name).join(", ")}.</p>
-            )}
-            {cup.brazilians && (
-              <p className="hint">Brasileiros classificados: {cup.brazilians.map((id) => teamById[id].name).join(", ")}. Estrangeiros sorteados por força entre os grandes de cada país.</p>
-            )}
-            {phase
-              ? <p className="hint">O {club.name} {cup.champion === season.clubId ? "levantou a taça!" : `está em: ${phase}`}</p>
-              : <p className="hint">O {club.name} não disputa esta copa nesta temporada.</p>}
-            {cup.groups && (
-              <div className="cup-groups">
-                {cup.groups.map((_, gi) => (
-                  <div key={gi} className="cup-group">
-                    <h4>Grupo {String.fromCharCode(65 + gi)}</h4>
-                    <ol>
-                      {groupTable(cup, gi).map((row, i) => (
-                        <li key={row.id} className={row.id === season.clubId ? "mine" : ""}>
-                          <span>{i + 1}. <Crest club={teamById[row.id]} size={20} /> {teamById[row.id].name}</span>
-                          <strong>{row.points} pts</strong>
-                          <small>{row.wins}V {row.draws}E {row.losses}D · {row.gf}:{row.ga}</small>
-                        </li>
-                      ))}
-                    </ol>
-                  </div>
-                ))}
-              </div>
-            )}
-            {cup.stages.map((stage) => (
-              <div key={stage.id} className="cup-stage">
-                <h4>{stage.slotLabel} <small>· depois da rodada {stage.afterRound}{stage.done ? " · encerrada" : ""}</small></h4>
-                {stage.ties.length ? (
-                  <ul className="cup-ties">{stage.ties.map((tie) => tieLine(cup, stage, tie))}</ul>
-                ) : (
-                  <p className="hint">Confrontos definidos quando a fase anterior fechar.</p>
-                )}
-              </div>
-            ))}
-          </div>
-        );
-      })}
-      {!season.cups.libertadores && (
+      {!cup ? (
         <p className="hint">
-          Libertadores e Sul-Americana começam no segundo ano da carreira: o G6 da Série A vai para a
-          Libertadores e do 7º ao 12º para a Sul-Americana, com o campeão da Copa do Brasil empurrando a fila.
+          A {CUP_NAMES[selected]} começa no segundo ano da carreira, para quem se classificou na
+          temporada anterior: o G6 da Série A vai para a Libertadores e do 7º ao 12º para a
+          Sul-Americana, com o campeão da Copa do Brasil empurrando a fila. Nesta temporada, só a
+          Copa do Brasil está em jogo — termine bem o Brasileirão para garantir a vaga continental.
         </p>
+      ) : (
+        <div className="cup-box">
+          <h3>{cup.name}{cup.champion ? ` — campeão: ${teamById[cup.champion].name} 🏆` : ""}</h3>
+          {selected === "copaBrasil" && cup.guests && (
+            <p className="hint">64 clubes: os 60 de A+B+C e os convidados regionais sorteados: {cup.guests.map((id) => teamById[id].name).join(", ")}.</p>
+          )}
+          {cup.brazilians && (
+            <p className="hint">Brasileiros classificados: {cup.brazilians.map((id) => teamById[id].name).join(", ")}. Estrangeiros sorteados por força entre os grandes de cada país.</p>
+          )}
+          {phase
+            ? <p className="hint">O {club.name} {cup.champion === season.clubId ? "levantou a taça!" : `está em: ${phase}`}</p>
+            : <p className="hint">O {club.name} não disputa esta copa nesta temporada.</p>}
+          {cup.groups && (
+            <div className="cup-groups">
+              {cup.groups.map((_, gi) => (
+                <div key={gi} className="cup-group">
+                  <h4>Grupo {String.fromCharCode(65 + gi)}</h4>
+                  <ol>
+                    {groupTable(cup, gi).map((row, i) => (
+                      <li key={row.id} className={row.id === season.clubId ? "mine" : ""}>
+                        <span>{i + 1}. <Crest club={teamById[row.id]} size={20} /> {teamById[row.id].name}</span>
+                        <strong>{row.points} pts</strong>
+                        <small>{row.wins}V {row.draws}E {row.losses}D · {row.gf}:{row.ga}</small>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              ))}
+            </div>
+          )}
+          {cup.stages.map((stage) => (
+            <div key={stage.id} className="cup-stage">
+              <h4>{stage.slotLabel} <small>· depois da rodada {stage.afterRound}{stage.done ? " · encerrada" : ""}</small></h4>
+              {stage.ties.length ? (
+                <ul className="cup-ties">{stage.ties.map((tie) => tieLine(cup, stage, tie))}</ul>
+              ) : (
+                <p className="hint">Confrontos definidos quando a fase anterior fechar.</p>
+              )}
+            </div>
+          ))}
+        </div>
       )}
     </section>
   );
@@ -2091,11 +2145,11 @@ function SquadList({ club, results, finished, starters = new Set(), formationLab
   );
 }
 
-function PlayerList({ title, rows, field, suffix }) {
+function PlayerList({ title, rows, field, suffix, emptyText }) {
   return (
     <div>
       <h2>{title}</h2>
-      {rows.length === 0 ? <p className="hint">Ainda sem registros — jogue a primeira rodada.</p> : (
+      {rows.length === 0 ? <p className="hint">{emptyText ?? "Ainda sem registros — jogue a primeira rodada."}</p> : (
         <ol className="players">
           {rows.map((p, i) => (
             <li key={`${p.teamId}-${p.name}`}>

@@ -844,6 +844,9 @@ img { max-width: 100%; }
   font: inherit; font-weight: 700;
 }
 .division-toggle button.active { background: var(--theme-accent); color: var(--theme-accent-ink); border-color: var(--theme-accent); }
+/* Filtro de competição (Copas e artilharia das seis competições): botões
+   um pouco menores para caberem três por linha no celular e no PC. */
+.competition-toggle button { flex: 1 1 130px; padding: 11px 10px; }
 .sobe-desce { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
 .sobe-desce h3 { margin: 0 0 8px; }
 .sobe-desce ul { list-style: none; padding: 0; margin: 0; }
