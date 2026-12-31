@@ -403,7 +403,11 @@ function calibrationFor(club) {
   return best.calibration;
 }
 
-const clampOverall = (value) => Math.max(55, Math.min(93, Math.round(value)));
+// Piso 40 (copas + Série C): clubes da C (força 48–59), convidados
+// regionais e estrangeiros fracos precisam de overall abaixo de 55 para a
+// média dos 11 acompanhar a força base. Nos 40 clubes atuais o menor
+// overall é 56, então o piso novo não muda nenhum número já conferido.
+const clampOverall = (value) => Math.max(40, Math.min(93, Math.round(value)));
 
 // Overall inteiro do jogador, na mesma régua da força do clube.
 export function playerOverall(club, player) {

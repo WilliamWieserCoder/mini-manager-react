@@ -847,3 +847,30 @@ img { max-width: 100%; }
 .playoff-box { border: 1px solid rgba(56,189,248,.45); border-radius: 14px; padding: 14px 16px; margin: 14px 0; background: rgba(56,189,248,.08); }
 .playoff-box h3 { margin-top: 0; }
 @media (max-width: 640px) { .sobe-desce { grid-template-columns: 1fr; } }
+
+/* Patch gigante copas + Série C: aba de copas, chaveamento e grupos. */
+.cup-box { border: 1px solid rgba(250,204,21,.35); border-radius: 14px; padding: 14px 16px; margin: 16px 0; background: rgba(250,204,21,.05); }
+.cup-box > h3 { margin-top: 0; }
+.cup-stage { margin: 14px 0 0; }
+.cup-stage h4 { margin: 0 0 8px; }
+.cup-stage h4 small, .cup-tie small { color: #94a3b8; font-weight: 400; }
+.cup-ties { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 4px 18px; }
+.cup-tie { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border-bottom: 1px solid rgba(148,163,184,.15); border-radius: 8px; }
+.cup-tie.mine { background: color-mix(in srgb, var(--theme-accent) 18%, transparent); font-weight: 700; }
+.cup-tie-clubs { display: inline-flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.cup-groups { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin: 12px 0; }
+.cup-group { border: 1px solid rgba(148,163,184,.25); border-radius: 12px; padding: 10px 12px; }
+.cup-group h4 { margin: 0 0 8px; }
+.cup-group ol { list-style: none; padding: 0; margin: 0; }
+.cup-group li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 5px 6px; border-bottom: 1px solid rgba(148,163,184,.12); border-radius: 6px; }
+.cup-group li.mine { background: color-mix(in srgb, var(--theme-accent) 18%, transparent); font-weight: 700; }
+.cup-group li span { display: inline-flex; align-items: center; gap: 6px; }
+.cup-group li small { color: #94a3b8; }
+@media (max-width: 900px) {
+  .cup-ties { grid-template-columns: 1fr; }
+  .cup-groups { grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 560px) {
+  .cup-groups { grid-template-columns: 1fr; }
+  .cup-tie { align-items: flex-start; flex-direction: column; gap: 2px; }
+}

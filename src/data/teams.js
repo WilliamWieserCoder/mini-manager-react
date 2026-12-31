@@ -1,5 +1,5 @@
-// 40 clubes: os 20 da Série A 2026 (teams) + os 20 da Série B 2026
-// (serieBTeams, atualização 0.5), com cidade, cores do tema (color = principal,
+// Clubes das Séries A e B 2026 (20 + 20; a Série C e os clubes de copa
+// vivem em extraTeams.js), com cidade, cores do tema (color = principal,
 // color2 = secundária, accent/accentInk = destaque e texto sobre ele), escudo (Wikimedia,
 // com fallback visual no componente Crest) e principais jogadores reais.
 const crest = (file) =>
@@ -44,7 +44,7 @@ export const teams = [
 // fundo da Série A (Remo 66, Chapecoense 68) para o recém-subido ter
 // chance de ficar e o recém-caído não passear. Elencos reais recentes,
 // mesmo padrão de posição/papel/protagonismo dos clubes da A — o overall
-// derivado da 0.4 nasce na mesma régua para os 40 clubes.
+// derivado da 0.4 nasce na mesma régua para todos os clubes.
 export const serieBTeams = [
   { id:"fortaleza", name:"Fortaleza", short:"FOR", city:"Fortaleza/CE", strength:74, color:"#2563eb", color2:"#dc2626", accent:"#2563eb", accentInk:"#ffffff", crest:"https://commons.wikimedia.org/wiki/Special:FilePath/FortalezaEsporteClube.svg?width=160", players:[P("João Ricardo","GOL",1),P("Brenno","GOL",0.1,true),P("Tinga","LD",3),P("Eros Mancuso","LD",3,true),P("Benjamín Kuscevic","ZAG",2),P("Marcelo Benevenuto","ZAG",2),P("David Luiz","ZAG",3,true),P("Gastón Ávila","ZAG",1,true),P("Bruno Pacheco","LE",3),P("Diogo Barbosa","LE",2,true),P("Lucas Sasha","VOL",3),P("Pol Fernández","VOL",3),P("Matheus Rossetto","VOL",4,true),P("Pedro Augusto","VOL",2,true),P("Lucas Crispim","MEI",7),P("Calebe","MEI",5,true),P("Marinho","PON",7),P("Dylan Borrero","PON",7),P("Moisés","PON",6,true),P("Kervin Andrade","PON",6,true),P("Juan Martín Lucero","ATA",10),P("Deyverson","ATA",6,true)] },
   { id:"novorizontino", name:"Novorizontino", short:"NOV", city:"Novo Horizonte/SP", strength:73, color:"#facc15", color2:"#111827", accent:"#facc15", accentInk:"#111827", crest:"https://commons.wikimedia.org/wiki/Special:FilePath/Novorizontino.jpg?width=160", players:[P("Jordi","GOL",1),P("Lucas Ribeiro","GOL",0.1,true),P("Madson","LD",3),P("Jhilmar Lora","LD",2,true),P("Patrick","ZAG",2),P("Eduardo Brock","ZAG",2),P("Carlinhos","ZAG",1,true),P("Gabriel Bahia","ZAG",1,true),P("Sander","LE",2),P("Maykon Jesus","LE",2,true),P("Luís Oyama","VOL",4),P("Léo Naldi","VOL",3),P("Marlon","VOL",2,true),P("Christian Ortiz","VOL",2,true),P("Rômulo","MEI",8),P("Juninho","MEI",5,true),P("Robson","PON",7),P("Tavinho","PON",6),P("Vinícius Paiva","PON",5,true),P("Hélio Borges","PON",4,true),P("Carlão","ATA",9),P("Caio Dantas","ATA",5,true)] },
@@ -68,5 +68,13 @@ export const serieBTeams = [
   { id:"ponte-preta", name:"Ponte Preta", short:"PON", city:"Campinas/SP", strength:60, color:"#111111", color2:"#ffffff", accent:"#111111", accentInk:"#ffffff", crest:"https://commons.wikimedia.org/wiki/Special:FilePath/Logo_AA_Ponte_Preta.svg?width=160", players:[P("Diogo Silva","GOL",1),P("Guilherme Viana","GOL",0.1,true),P("Pacheco","LD",2),P("Maguinho","LD",2,true),P("Wanderson","ZAG",2),P("Saimon","ZAG",2),P("Emerson","ZAG",2,true),P("Sergio Raphael","ZAG",1,true),P("Artur","LE",2),P("Danrlei","LE",1,true),P("Rodrigo Souza","VOL",3),P("Lucas Cândido","VOL",3),P("Léo Índio","VOL",2,true),P("Leocovick","VOL",2,true),P("Elvis","MEI",7),P("Luiz Oliveira","MEI",4,true),P("Jonas Toró","PON",7),P("Bruno Lopes","PON",7),P("Diego Tavares","PON",5,true),P("Serginho","PON",5,true),P("Jeferson Jeh","ATA",8),P("Gustavo Vintecinco","ATA",5,true)] },
 ];
 
-export const allTeams = [...teams, ...serieBTeams];
+// Copas + Série C: clubes novos vivem em extraTeams.js (Série C jogável,
+// convidados regionais da Copa do Brasil e estrangeiros continentais).
+export { serieCTeams, guestTeams, foreignTeams } from "./extraTeams.js";
+import { serieCTeams, guestTeams, foreignTeams } from "./extraTeams.js";
+
+// Clubes jogáveis nas três divisões (60) e universo completo (116, com
+// convidados e estrangeiros, que só aparecem nas copas).
+export const playableTeams = [...teams, ...serieBTeams, ...serieCTeams];
+export const allTeams = [...playableTeams, ...guestTeams, ...foreignTeams];
 export const teamById = Object.fromEntries(allTeams.map((t) => [t.id, t]));

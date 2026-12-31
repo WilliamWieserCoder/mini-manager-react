@@ -47,18 +47,22 @@ function streak(form, kind) {
 }
 
 function zoneOf(position, division = "A") {
-  // 0.5: zonas da Série B.
   if (division === "B") {
     if (position === 1) return "líder da Série B";
     if (position <= 2) return "zona de acesso direto";
     if (position <= 6) return "zona de playoff de acesso";
-    if (position >= 17) return "Z4 da Série B";
+    if (position >= 17) return "zona de rebaixamento à Série C";
     return "meio da tabela da B";
   }
+  if (division === "C") {
+    if (position === 1) return "líder da Série C";
+    if (position <= 4) return "zona de acesso à Série B";
+    if (position >= 17) return "Z4 da Série C";
+    return "meio da tabela da C";
+  }
   if (position === 1) return "líder";
-  if (position <= 5) return "zona da Libertadores";
-  if (position <= 7) return "zona da pré-Libertadores";
-  if (position <= 13) return "zona da Sul-Americana";
+  if (position <= 6) return "zona da Libertadores";
+  if (position <= 12) return "zona da Sul-Americana";
   if (position >= 17) return "zona de rebaixamento";
   return "meio da tabela";
 }
@@ -283,7 +287,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {},
     .map((c) => c.text);
 
   // O que está em jogo, conforme rodada e zonas dos dois clubes.
-  const topZone = (pos) => pos <= 5;
+  const topZone = (pos) => division === "A" ? pos <= 6 : division === "B" ? pos <= 6 : pos <= 4;
   const dropZone = (pos) => pos >= 17;
   let stakes;
   if (round > 38) {
@@ -311,7 +315,24 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {},
       "Jogo de seis pontos contra o Z4 da Série B: quem vencer respira; quem perder, afunda.",
     ]);
   } else if (division === "B" && ((homePos <= 6 && awayPos >= 15) || (awayPos <= 6 && homePos >= 15)) && played >= 5) {
-    stakes = "Extremos da tabela da B se encontram: um briga pelo acesso, o outro para fugir do Z4. Motivação não falta de nenhum lado.";
+    stakes = "Extremos da tabela da B se encontram: um briga pelo acesso, o outro para não cair para a Série C. Motivação não falta de nenhum lado.";
+  } else if (division === "C" && round === 38) {
+    stakes = pick([
+      "Rodada final da Série C: os quatro acessos à Série B se decidem hoje.",
+      "Última rodada da C: depois do apito final, quem sobe para a B estará definido.",
+    ]);
+  } else if (division === "C" && round >= 34) {
+    stakes = pick([
+      "Reta final da Série C: cada ponto vale ouro na briga pelo acesso à Série B.",
+      "Faltam poucas rodadas na C e o G4 não perdoa tropeço — é jogo de decisão pelo acesso.",
+    ]);
+  } else if (division === "C" && homePos <= 4 && awayPos <= 4 && played >= 5) {
+    stakes = pick([
+      "Confronto direto pelo acesso: os dois estão no G4 da Série C e quem vencer ganha força na briga para subir à B.",
+      "Jogo de seis pontos na parte de cima da C: vencer aqui é abrir distância de um rival direto pelo acesso.",
+    ]);
+  } else if (division === "C" && ((homePos <= 4 && awayPos >= 15) || (awayPos <= 4 && homePos >= 15)) && played >= 5) {
+    stakes = "Extremos da tabela da C se encontram: um briga pelo acesso à Série B, o outro para sair do fundo. Motivação não falta de nenhum lado.";
   } else if (round === 38) {
     stakes = pick([
       "Rodada final! É o último capítulo da temporada: título, vagas continentais e rebaixamento se decidem hoje.",
@@ -331,7 +352,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {},
   } else if (topZone(homePos) && topZone(awayPos) && played >= 5) {
     stakes = pick([
       "Duelo direto na parte de cima: os dois estão na zona da Libertadores e quem vencer ganha força na briga pelo topo.",
-      "Confronto de G5: vencer aqui é abrir distância de um rival direto na corrida continental.",
+      "Confronto de G6: vencer aqui é abrir distância de um rival direto na corrida continental.",
     ]);
   } else if (homePos >= 15 && awayPos >= 15 && round >= 30) {
     stakes = pick([
@@ -348,7 +369,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {},
     const bottom = top === home ? away : home;
     stakes = played >= 5
       ? pick([
-          `Extremos da tabela se encontram: ${art(top)} ${top.name} defende lugar no G5, enquanto ${art(bottom)} ${bottom.name} luta para sair do Z4. Motivação não falta de nenhum lado.`,
+          `Extremos da tabela se encontram: ${art(top)} ${top.name} defende lugar no G6, enquanto ${art(bottom)} ${bottom.name} luta para sair do Z4. Motivação não falta de nenhum lado.`,
           `Para ${art(top)} ${top.name}, é jogo de se firmar no topo; para ${art(bottom)} ${bottom.name}, é questão de sobrevivência.`,
         ])
       : pick([
@@ -365,7 +386,7 @@ export function preMatchInfo({ fixture, table, results, round, overallInfo = {},
     stakes = "Última rodada do primeiro turno: fechar a metade do campeonato bem posicionado faz diferença no returno.";
   } else if (round === 20) {
     stakes = "Começa o returno: agora é jogo de volta contra todo mundo, e cada tropeço custa mais caro.";
-  } else if (played >= 8 && (homePos <= 7 || awayPos <= 7)) {
+  } else if (division === "A" && played >= 8 && (homePos <= 12 || awayPos <= 12)) {
     stakes = pick([
       "Na briga pelas vagas continentais, tropeçar contra rival direto custa dobrado.",
       "Cada ponto aproxima ou afasta da Libertadores — e a concorrência não espera ninguém.",

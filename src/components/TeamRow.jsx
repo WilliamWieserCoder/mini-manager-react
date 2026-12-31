@@ -5,16 +5,19 @@ export function TeamRow({ position, team, highlight, division = "A" }) {
   const club = teamById[team.id];
   const gd = team.gf - team.ga;
   const played = team.wins + team.draws + team.losses;
-  // 0.5: zonas da Série B — acesso direto (1º–2º), playoff de acesso
-  // (3º–6º) e Z4 (17º–20º, que nesta versão fica na B: sem Série C).
+  // Zonas por divisão (copas + Série C): na A, G6 vai à Libertadores e
+  // 7º–12º à Sul-Americana; na B, acesso direto, playoff e Z4 que cai
+  // para a C; na C, os 4 primeiros sobem e o Z4 fica (sem Série D).
   const zone = division === "B"
     ? position <= 2 ? "zone-access"
       : position <= 6 ? "zone-playoff"
       : position >= 17 ? "zone-relegation" : ""
+    : division === "C"
+    ? position <= 4 ? "zone-access"
+      : position >= 17 ? "zone-playoff" : ""
     : position === 1 ? "zone-champion"
-    : position <= 5 ? "zone-libertadores"
-    : position <= 7 ? "zone-pre"
-    : position <= 13 ? "zone-sula"
+    : position <= 6 ? "zone-libertadores"
+    : position <= 12 ? "zone-sula"
     : position >= 17 ? "zone-relegation" : "";
   return (
     <tr className={`${zone} ${highlight ? "row-highlight" : ""}`}>

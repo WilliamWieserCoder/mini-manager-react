@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { teams as CLUBS_A, serieBTeams as CLUBS_B, teamById } from "./data/teams.js";
+import { teams as CLUBS_A, serieBTeams as CLUBS_B, serieCTeams as CLUBS_C, teamById } from "./data/teams.js";
 import { StandingsTable } from "./components/StandingsTable";
 import { ZoneLegend } from "./components/ZoneLegend";
 import { Crest } from "./components/Crest";
@@ -13,6 +13,10 @@ import {
 import { matchNarrative } from "./logic/narrative.js";
 import { FORMATIONS, buildLineup, defaultFormationFor, aiFormationFor, formationById, swapOptions, restSwapCandidate, REST_WEAR_THRESHOLD, SECTOR_LABELS, playerOverall, lineupOverall, referenceOverall } from "./logic/lineup.js";
 import { preMatchInfo } from "./logic/pregame.js";
+import {
+  CUP_IDS, createCups, pendingPlayerCupStage, dueAutoStages, completeCupStage,
+  continentalQualifiers, cupMatchesByStage, cupsSummary, cupPhaseReached, groupTable,
+} from "./logic/cups.js";
 
 const SAVE_KEY = "mini-manager-brasileirao-save-v2";
 const HISTORY_KEY = "mini-manager-brasileirao-historico-v2";
@@ -21,24 +25,98 @@ const HISTORY_KEY = "mini-manager-brasileirao-historico-v2";
 // nova sorteia a sua em freshSeason e guarda no save.
 const LEGACY_FIXTURES = buildFixtures(CLUBS_A.map((c) => c.id), false);
 
-// 0.5 — Série B e rebaixamento. O universo tem 40 clubes: a composição
-// inicial é a Série A de hoje + a Série B 2026; a cada fim de temporada o
-// sobe/desce redesenha as duas divisões. A temporada guarda a divisão do
-// jogador nos campos de sempre (table/results/fixtures) e a outra divisão
-// em `other`, enxuta (placar, eventos, cartões e lesões — o bastante para
-// tabela, artilharia, disciplina e departamento médico dela).
+// 0.5 — Série B e rebaixamento; patch gigante (31/12/2026) — Série C e
+// copas. O universo jogável tem 60 clubes: a composição inicial é a Série
+// A de hoje + a Série B 2026 + a Série C 2026; a cada fim de temporada o
+// sobe/desce redesenha as três divisões. A temporada guarda a divisão do
+// jogador nos campos de sempre (table/results/fixtures) e as outras duas
+// em `others`, enxutas (placar, eventos, cartões e lesões — o bastante
+// para tabela, artilharia, disciplina e departamento médico delas). As
+// copas vivem em `cups` (null na temporada migrada de save antigo: elas
+// começam na temporada seguinte, sem perder histórico nem patrimônio).
 const INITIAL_COMPOSITION = {
   A: CLUBS_A.map((c) => c.id),
   B: CLUBS_B.map((c) => c.id),
+  C: CLUBS_C.map((c) => c.id),
 };
+const DIVISIONS = ["A", "B", "C"];
 const ACCESS_BONUS = 10; // bônus de patrimônio ao subir para a Série A
+const ACCESS_BONUS_B = 4; // bônus ao subir da Série C para a B
 
 const slimMatch = (m) => ({
   home: m.home, away: m.away, homeGoals: m.homeGoals, awayGoals: m.awayGoals,
   events: m.events, cards: m.cards, injuries: m.injuries ?? [],
 });
 
-function unavailableMap(results) {
+// Estado de uma divisão da temporada (a do jogador ou uma das outras).
+function divisionState(season, div) {
+  if (!season) return null;
+  return div === season.division
+    ? { table: season.table, results: season.results, fixtures: season.fixtures }
+    : season.others?.[div] ?? null;
+}
+
+// Lesões de copa ficam num registro próprio (injuryLog) porque a volta é
+// contada em rodadas da liga: lesionado na copa perde as próximas rodadas
+// da liga E os jogos de copa até voltar. O estado médico da liga continua
+// derivado dos resultados dela; aqui os dois se juntam.
+function mergedMedical(season) {
+  const base = medicalStateForNextRound(season?.results ?? []);
+  const round = season?.round ?? 0;
+  const injured = {};
+  const returning = {};
+  const seen = new Map();
+  const add = (clubId, entry, bucket) => {
+    const key = `${clubId}:${entry.name}`;
+    const prev = seen.get(key);
+    if (prev && prev.returnRound >= entry.returnRound) return;
+    seen.set(key, entry);
+    for (const b of [injured, returning]) {
+      if (b[clubId]) b[clubId] = b[clubId].filter((e) => e.name !== entry.name);
+    }
+    (bucket[clubId] ??= []).push(entry);
+  };
+  for (const [clubId, list] of Object.entries(base.injured)) {
+    for (const e of list) add(clubId, e, injured);
+  }
+  for (const [clubId, list] of Object.entries(base.returning)) {
+    for (const e of list) add(clubId, e, returning);
+  }
+  for (const inj of season?.injuryLog ?? []) {
+    const entry = {
+      name: inj.name, severity: inj.severity, roundsOut: inj.roundsOut,
+      remaining: Math.max(0, inj.returnRound - (round + 1)),
+      returnRound: inj.returnRound,
+    };
+    if (inj.returnRound > round + 1) add(inj.teamId, entry, injured);
+    else if (inj.returnRound === round + 1 && round < 38) add(inj.teamId, entry, returning);
+  }
+  return { injured, returning };
+}
+
+// Lesionados ativos de todos os clubes (liga das três divisões + copas),
+// para indisponibilidade e teto de lesionados em qualquer partida.
+function activeInjuredByClub(season) {
+  const byClub = {};
+  const addList = (clubId, list) => {
+    const names = new Set(byClub[clubId] ?? []);
+    for (const e of list ?? []) names.add(e.name);
+    byClub[clubId] = [...names];
+  };
+  for (const div of DIVISIONS) {
+    const state = divisionState(season, div);
+    if (!state) continue;
+    const medical = medicalStateForNextRound(state.results);
+    for (const [clubId, list] of Object.entries(medical.injured)) addList(clubId, list);
+  }
+  const round = season?.round ?? 0;
+  for (const inj of season?.injuryLog ?? []) {
+    if (inj.returnRound > round + 1) addList(inj.teamId, [{ name: inj.name }]);
+  }
+  return byClub;
+}
+
+function unavailableMap(results, extraInjured = {}) {
   const discipline = disciplineForNextRound(results);
   const medical = medicalStateForNextRound(results);
   const unavailable = {};
@@ -46,20 +124,27 @@ function unavailableMap(results) {
     unavailable[clubId] = list.map((d) => d.name);
   }
   for (const [clubId, list] of Object.entries(medical.injured)) {
-    unavailable[clubId] = [...(unavailable[clubId] ?? []), ...list.map((d) => d.name)];
+    unavailable[clubId] = [...new Set([...(unavailable[clubId] ?? []), ...list.map((d) => d.name)])];
   }
-  const injuredCount = Object.fromEntries(
-    Object.entries(medical.injured).map(([clubId, list]) => [clubId, list.length]),
-  );
+  for (const [clubId, names] of Object.entries(extraInjured)) {
+    unavailable[clubId] = [...new Set([...(unavailable[clubId] ?? []), ...names])];
+  }
+  const injuredCount = {};
+  for (const clubId of new Set([...Object.keys(medical.injured), ...Object.keys(extraInjured)])) {
+    injuredCount[clubId] = new Set([
+      ...(medical.injured[clubId] ?? []).map((d) => d.name),
+      ...(extraInjured[clubId] ?? []),
+    ]).size;
+  }
   return { unavailable, injuredCount };
 }
 
 // Simula uma rodada inteira de uma divisão (10 jogos) com disciplina,
 // lesões e desgaste derivados dos resultados dela. Devolve os jogos e o
 // desgaste atualizado; quem chama decide o que guardar (a divisão do
-// jogador guarda tudo, a outra guarda a versão enxuta).
-function simulateDivisionRound(fixturesRound, resultsSoFar, health, userCtx = null, formationSeed = null) {
-  const { unavailable, injuredCount } = unavailableMap(resultsSoFar);
+// jogador guarda tudo, as outras guardam a versão enxuta).
+function simulateDivisionRound(fixturesRound, resultsSoFar, health, userCtx = null, formationSeed = null, extraInjured = {}) {
+  const { unavailable, injuredCount } = unavailableMap(resultsSoFar, extraInjured);
   const ctx = { ...(userCtx ?? {}), unavailable, injuredCount, health, formationSeed };
   const matches = fixturesRound.map((m) => simulateMatch(m.home, m.away, ctx));
   const nextHealth = updateHealth(health, matches,
@@ -83,7 +168,7 @@ function tieWinner(tie) {
     + (leg.home === id ? leg.homeGoals : leg.awayGoals), 0);
   return goals(tie.worse) > goals(tie.better) ? tie.worse : tie.better;
 }
-function simulatePlayoff(sortedB, resultsB, health, formationSeed = null) {
+function simulatePlayoff(sortedB, resultsB, health, formationSeed = null, extraInjured = {}) {
   const ties = playoffTies(sortedB);
   let results = resultsB;
   let currentHealth = health;
@@ -92,7 +177,7 @@ function simulatePlayoff(sortedB, resultsB, health, formationSeed = null) {
       ? { home: t.worse, away: t.better }
       : { home: t.better, away: t.worse });
     const sim = simulateDivisionRound(fixturesRound, results, currentHealth, null,
-      formationSeed == null ? null : `${formationSeed}:playoff${leg}`);
+      formationSeed == null ? null : `${formationSeed}:playoff${leg}`, extraInjured);
     currentHealth = sim.health;
     sim.matches.forEach((m, i) => { ties[i][leg === 1 ? "leg1" : "leg2"] = slimMatch(m); });
     results = [...results, sim.matches.map(slimMatch)];
@@ -103,23 +188,94 @@ function simulatePlayoff(sortedB, resultsB, health, formationSeed = null) {
 
 // Sobe/desce do fim da temporada e a composição das divisões do ano
 // seguinte: 4 caem da A; 1º e 2º da B sobem direto + os 2 vencedores do
-// playoff. O Z4 da B fica na B (sem Série C nesta versão).
-function computeSobeDesce(tableA, tableB, playoff) {
+// playoff; 4 últimos da B caem para a C; 4 primeiros da C sobem para a
+// B; o Z4 da C fica na C (sem Série D). Também sai daqui a classificação
+// continental do ano seguinte (G6 Libertadores, 7º–12º Sul-Americana,
+// campeão da Copa do Brasil empurrando a fila).
+export function computeSobeDesce(tableA, tableB, tableC, playoff, copaChampionId = null) {
   const sortedA = sortTable(tableA);
   const sortedB = sortTable(tableB);
-  const relegated = sortedA.slice(16).map((r) => r.id);
+  const sortedC = sortTable(tableC);
+  const relegatedA = sortedA.slice(16).map((r) => r.id);
   const direct = sortedB.slice(0, 2).map((r) => r.id);
   const viaPlayoff = playoff.ties.map((t) => t.winner);
-  const promoted = [...direct, ...viaPlayoff];
+  const promotedToA = [...direct, ...viaPlayoff];
+  const relegatedB = sortedB.slice(16).map((r) => r.id);
+  const promotedToB = sortedC.slice(0, 4).map((r) => r.id);
   return {
-    relegated, direct, viaPlayoff, promoted,
-    championA: sortedA[0].id, championB: sortedB[0].id,
+    relegated: relegatedA, promoted: promotedToA,
+    relegatedA, direct, viaPlayoff, promotedToA, relegatedB, promotedToB,
+    championA: sortedA[0].id, championB: sortedB[0].id, championC: sortedC[0].id,
     playoff,
+    qualifiers: continentalQualifiers(sortedA.map((r) => r.id), copaChampionId),
     nextComposition: {
-      A: [...sortedA.slice(0, 16).map((r) => r.id), ...promoted],
-      B: [...sortedB.map((r) => r.id).filter((id) => !promoted.includes(id)), ...relegated],
+      A: [...sortedA.slice(0, 16).map((r) => r.id), ...promotedToA],
+      B: [...sortedB.map((r) => r.id).filter((id) => !promotedToA.includes(id) && !relegatedB.includes(id)),
+        ...relegatedA, ...promotedToB],
+      C: [...sortedC.map((r) => r.id).filter((id) => !promotedToB.includes(id)), ...relegatedB],
     },
   };
+}
+
+// Simula uma fase inteira de copa (todos os confrontos) com o mesmo motor
+// da liga: suspensão só da competição, lesão e desgaste valendo igual.
+// O jogo do jogador volta completo; os demais, enxutos.
+function simulateCupStage(season, cup, stage, health, userCtx = null) {
+  const discipline = disciplineForNextRound(cupMatchesByStage(cup));
+  const injuredByClub = activeInjuredByClub(season);
+  const unavailable = {};
+  for (const clubId of new Set([...Object.keys(discipline), ...Object.keys(injuredByClub)])) {
+    unavailable[clubId] = [...new Set([
+      ...(discipline[clubId] ?? []).map((d) => d.name),
+      ...(injuredByClub[clubId] ?? []),
+    ])];
+  }
+  const injuredCount = Object.fromEntries(
+    Object.entries(injuredByClub).map(([clubId, names]) => [clubId, names.length]));
+  const matchesByTieId = {};
+  const fullMatches = [];
+  let playerMatch = null;
+  for (const tie of stage.ties) {
+    const isPlayerTie = userCtx && (tie.home === userCtx.clubId || tie.away === userCtx.clubId);
+    const ctx = {
+      ...(isPlayerTie ? userCtx : {}),
+      unavailable, injuredCount, health,
+      formationSeed: `${season.seasonSeed ?? "legado"}:cup:${stage.id}:${tie.id}`,
+    };
+    const match = simulateMatch(tie.home, tie.away, ctx);
+    fullMatches.push(match);
+    if (isPlayerTie) playerMatch = match;
+    matchesByTieId[tie.id] = isPlayerTie ? match : slimMatch(match);
+  }
+  const nextHealth = updateHealth(health, fullMatches,
+    userCtx ? { clubId: userCtx.clubId, tacticId: userCtx.tactic?.id } : null);
+  for (const m of fullMatches) { delete m.starters; delete m.tactics; }
+  const newInjuries = fullMatches.flatMap((m) => (m.injuries ?? []).map((inj) => ({
+    teamId: inj.teamId, name: inj.player, severity: inj.severity,
+    roundsOut: inj.roundsOut, returnRound: stage.afterRound + 1 + inj.roundsOut,
+    competition: cup.id,
+  })));
+  return { matchesByTieId, health: nextHealth, newInjuries, playerMatch };
+}
+
+// Fases de copa vencidas na agenda sem o jogador: simuladas em sequência
+// ao avançar a liga, para chaveamento, campeões e desgaste da IA andarem
+// junto com o calendário.
+function processAutoCups(season, cups, health, injuryLog, leagueRound) {
+  let currentCups = cups;
+  let currentHealth = health;
+  let currentLog = injuryLog;
+  let guard = 0;
+  while (currentCups && guard++ < 40) {
+    const due = dueAutoStages(currentCups, leagueRound, season.clubId);
+    if (!due.length) break;
+    const { cup, stage } = due[0];
+    const sim = simulateCupStage({ ...season, injuryLog: currentLog }, cup, stage, currentHealth, null);
+    currentHealth = sim.health;
+    currentLog = [...currentLog, ...sim.newInjuries];
+    currentCups = completeCupStage(currentCups, cup.id, stage.id, sim.matchesByTieId, season.clubId).cups;
+  }
+  return { cups: currentCups, health: currentHealth, injuryLog: currentLog };
 }
 
 function load(key, fallback) {
@@ -129,18 +285,30 @@ function load(key, fallback) {
   } catch { return fallback; }
 }
 
-function freshSeason(clubId, composition = INITIAL_COMPOSITION, carry = {}) {
+export function freshSeason(clubId, composition = INITIAL_COMPOSITION, carry = {}) {
   const club = teamById[clubId];
-  const division = composition.A.includes(clubId) ? "A" : "B";
-  const otherDivision = division === "A" ? "B" : "A";
+  const division = DIVISIONS.find((d) => composition[d]?.includes(clubId)) ?? "A";
+  const others = {};
+  for (const div of DIVISIONS) {
+    if (div === division) continue;
+    others[div] = {
+      table: emptyTable(composition[div]), results: [],
+      fixtures: buildFixtures(composition[div]),
+    };
+  }
   return {
     clubId, division, divisionClubs: composition,
     round: 0, table: emptyTable(composition[division]), results: [],
     fixtures: buildFixtures(composition[division]),
-    other: {
-      table: emptyTable(composition[otherDivision]), results: [],
-      fixtures: buildFixtures(composition[otherDivision]),
-    },
+    others,
+    // Copas da temporada: Copa do Brasil sempre (sorteio na criação);
+    // continentais só com classificados do ano anterior (2º ano da
+    // carreira em diante). carry.noCups = temporada migrada de save
+    // antigo, copas começam na seguinte.
+    cups: carry.noCups ? null : createCups({ composition, qualifiers: carry.qualifiers ?? null }),
+    careerYear: carry.careerYear ?? 1,
+    injuryLog: [],
+    lastPlayed: null,
     playoff: null, sobeDesce: null,
     patrimonio: carry.patrimonio ?? initialPatrimonio(club),
     morale: carry.morale ?? 65, bonus: 0,
@@ -155,40 +323,86 @@ function freshSeason(clubId, composition = INITIAL_COMPOSITION, carry = {}) {
   };
 }
 
-// Migração 0.4 → 0.5: temporada em andamento continua onde está (Série A,
-// estado atual) e a Série B é simulada de uma vez até a rodada atual, para
-// a tabela dela nascer coerente — sem rejogar nada e sem perder formação,
-// trocas, patrimônio, saúde ou histórico.
-function migrateSeason(saved) {
-  if (!saved || typeof saved !== "object" || saved.divisionClubs) return saved;
-  const composition = INITIAL_COMPOSITION;
-  const fixtures = saved.fixtures ?? LEGACY_FIXTURES;
-  const otherFixtures = buildFixtures(composition.B);
+// Simula uma divisão inteira até a rodada dada (migração de save antigo:
+// a divisão nova nasce coerente com o calendário, sem rejogar nada).
+function simulateDivisionToRound(clubIds, rounds, health, seedPrefix) {
+  const fixtures = buildFixtures(clubIds);
+  let table = emptyTable(clubIds);
+  const results = [];
+  let currentHealth = health;
+  for (let r = 0; r < Math.min(rounds, 38); r++) {
+    const sim = simulateDivisionRound(fixtures[r], results, currentHealth, null, `${seedPrefix}:${r}`);
+    currentHealth = sim.health;
+    for (const m of sim.matches) table = applyResult(table, m);
+    results.push(sim.matches.map(slimMatch));
+  }
+  return { state: { table, results, fixtures }, health: currentHealth };
+}
+
+// Migração de saves antigos, sem perder histórico, patrimônio, formação,
+// trocas ou saúde:
+// - 0.4 (só Série A): B e C simuladas até a rodada atual.
+// - 0.5 (A+B): C simulada até a rodada atual; a outra divisão vira
+//   `others` e o sobe/desce final é recalculado com as três divisões.
+// Nos dois casos as copas começam na temporada seguinte (a atual já está
+// em andamento) e a classificação continental sai da tabela final dela.
+export function migrateSeason(saved) {
+  if (!saved || typeof saved !== "object") return saved;
+  if (saved.others && saved.divisionClubs?.C) return saved;
+  const round = saved.round ?? 0;
   let health = saved.health ?? {};
-  let otherTable = emptyTable(composition.B);
-  const otherResults = [];
-  const rounds = Math.min(saved.round ?? 0, 38);
-  for (let r = 0; r < rounds; r++) {
-    const sim = simulateDivisionRound(otherFixtures[r], otherResults, health, null, `migracao:${r}`);
-    health = sim.health;
-    for (const m of sim.matches) otherTable = applyResult(otherTable, m);
-    otherResults.push(sim.matches.map(slimMatch));
+  let composition;
+  let others = {};
+  let division = saved.division ?? "A";
+  let fixtures = saved.fixtures ?? LEGACY_FIXTURES;
+  if (!saved.divisionClubs) {
+    composition = INITIAL_COMPOSITION;
+    division = "A";
+    for (const div of ["B", "C"]) {
+      const sim = simulateDivisionToRound(composition[div], round, health, `migracao-${div}`);
+      health = sim.health;
+      others[div] = sim.state;
+    }
+  } else {
+    composition = { ...saved.divisionClubs, C: INITIAL_COMPOSITION.C };
+    const otherDivision = division === "A" ? "B" : "A";
+    if (saved.other) others[otherDivision] = saved.other;
+    else {
+      const sim = simulateDivisionToRound(composition[otherDivision], round, health, `migracao-${otherDivision}`);
+      health = sim.health;
+      others[otherDivision] = sim.state;
+    }
+    const simC = simulateDivisionToRound(composition.C, round, health, "migracao-C");
+    health = simC.health;
+    others.C = simC.state;
   }
   let sobeDesce = null;
-  if ((saved.round ?? 0) >= 38) {
-    const playoff = simulatePlayoff(sortTable(otherTable), otherResults, health, "migracao");
-    health = playoff.health;
-    sobeDesce = computeSobeDesce(saved.table, otherTable, playoff);
+  let playoff = saved.playoff ?? null;
+  if (round >= 38 && !(division === "B" && round < 40 && playoff && !saved.sobeDesce)) {
+    const tableOf = (div) => (div === division ? saved.table : others[div].table);
+    const resultsB = division === "B" ? saved.results : others.B.results;
+    if (!playoff?.ties?.every((t) => t.winner)) {
+      const sim = simulatePlayoff(sortTable(tableOf("B")), resultsB, health, "migracao");
+      health = sim.health;
+      playoff = { ties: sim.ties };
+    }
+    sobeDesce = computeSobeDesce(tableOf("A"), tableOf("B"), tableOf("C"), playoff, null);
   }
+  const { other: _other, ...rest } = saved;
   return {
-    ...saved, division: "A", divisionClubs: composition, fixtures, health,
-    other: { table: otherTable, results: otherResults, fixtures: otherFixtures },
-    playoff: null, sobeDesce,
+    ...rest, division, divisionClubs: composition, fixtures, health,
+    others, playoff, sobeDesce,
+    cups: saved.cups ?? null,
+    careerYear: saved.careerYear ?? 2,
+    injuryLog: saved.injuryLog ?? [],
+    lastPlayed: saved.lastPlayed ?? null,
   };
 }
 
-const difficulty = (s, division = "A") => division === "B"
-  ? (s >= 72 ? "Favorito ao acesso" : s >= 68 ? "Briga pelo playoff" : s >= 64 ? "Meio de tabela da B" : "Fugir da lanterna")
+const difficulty = (s, division = "A") => division === "C"
+  ? (s >= 56 ? "Favorito ao acesso" : s >= 53 ? "Briga pelo G4" : s >= 50 ? "Meio de tabela da C" : "Fugir da lanterna")
+  : division === "B"
+  ? (s >= 72 ? "Favorito ao acesso" : s >= 68 ? "Briga pelo playoff" : s >= 64 ? "Meio de tabela da B" : "Fugir do rebaixamento")
   : (s >= 85 ? "Favorito ao título" : s >= 80 ? "Briga por Libertadores" : s >= 75 ? "Meio de tabela" : s >= 70 ? "Fugir do rebaixamento" : "Missão quase impossível");
 
 // Tema neutro (verde/amarelo/azul) da tela de escolha; com clube escolhido —
@@ -250,7 +464,16 @@ export default function App() {
   const myPosition = season ? sorted.findIndex((r) => r.id === season.clubId) + 1 : 0;
   const myRow = season ? season.table.find((r) => r.id === season.clubId) : null;
   const stats = useMemo(() => playerStats((season?.results ?? []).slice(0, 38)), [season]);
-  const otherStats = useMemo(() => playerStats(season?.other?.results ?? []), [season]);
+  const statsByDivision = useMemo(() => {
+    if (!season) return {};
+    const out = {};
+    for (const div of DIVISIONS) {
+      out[div] = div === season.division
+        ? stats
+        : playerStats((season.others?.[div]?.results ?? []).slice(0, 38));
+    }
+    return out;
+  }, [season, stats]);
   const division = season?.division ?? "A";
   const fixtures = season?.fixtures ?? LEGACY_FIXTURES;
   const finished = !!season && season.round >= 38 && !!season.sobeDesce;
@@ -258,9 +481,14 @@ export default function App() {
   const nextFixture = season && !finished && fixtures[season.round]
     ? fixtures[season.round].find((m) => m.home === season.clubId || m.away === season.clubId)
     : null;
-  const lastMatch = season?.results.length
-    ? season.results[season.results.length - 1].find((m) => m.home === season.clubId || m.away === season.clubId)
+  // Copa pendente: fase já vencida no calendário que o jogador precisa
+  // jogar antes da próxima rodada da liga.
+  const pendingCup = season && !finished && season.phase === "preview"
+    ? pendingPlayerCupStage(season.cups, season.round, season.clubId)
     : null;
+  const lastMatch = season?.lastPlayed?.match ?? (season?.results.length
+    ? season.results[season.results.length - 1].find((m) => m.home === season.clubId || m.away === season.clubId)
+    : null);
   // Pausa de bastidores aguardando: a rodada já foi jogada e o resultado
   // aparece primeiro; a decisão só entra quando ele continua do relatório.
   const pendingDecision = DECISIONS_ENABLED && season && !finished && DECISIONS[season.round]
@@ -271,11 +499,17 @@ export default function App() {
   const formationId = season ? season.formationId ?? defaultFormationFor(season.clubId) : null;
   const lineupOverrides = season?.lineupOverrides ?? {};
   const disciplineNow = season ? disciplineForNextRound(season.results) : {};
-  // 0.3: lesionado sai do 11 igual ao suspenso; o estado médico é derivado
-  // das lesões guardadas nos resultados.
-  const medicalNow = season ? medicalStateForNextRound(season.results) : { injured: {}, returning: {} };
+  // Suspensão de copa é da competição: no jogo de copa, vale a disciplina
+  // daquela copa (cartão da liga não suspende na copa, e vice-versa).
+  const cupDisciplineNow = pendingCup
+    ? disciplineForNextRound(cupMatchesByStage(pendingCup.cup))
+    : {};
+  const activeDiscipline = pendingCup ? cupDisciplineNow : disciplineNow;
+  // 0.3: lesionado sai do 11 igual ao suspenso; o estado médico junta as
+  // lesões da liga com as das copas (lesão vale em tudo).
+  const medicalNow = season ? mergedMedical(season) : { injured: {}, returning: {} };
   const myUnavailable = season
-    ? [...(disciplineNow[season.clubId] ?? []).map((d) => d.name),
+    ? [...(activeDiscipline[season.clubId] ?? []).map((d) => d.name),
        ...(medicalNow.injured[season.clubId] ?? []).map((d) => d.name)]
     : [];
   const myLineup = season && club
@@ -290,25 +524,29 @@ export default function App() {
   // 0.4: overall em campo dos dois lados do próximo jogo, para o pré-jogo.
   // A queda por desfalque compara o 11 automático com e sem os
   // indisponíveis (troca manual do jogador não conta como desfalque).
+  const currentFixture = pendingCup ? pendingCup.tie : nextFixture;
   const overallInfo = (() => {
-    if (!season || !club || !nextFixture) return {};
-    const unavailableFor = (clubId) => [
-      ...(disciplineNow[clubId] ?? []).map((d) => d.name),
-      ...(medicalNow.injured[clubId] ?? []).map((d) => d.name),
-    ];
+    if (!season || !club || !currentFixture) return {};
+    const injuredByClub = activeInjuredByClub(season);
+    const unavailableFor = (clubId) => [...new Set([
+      ...(activeDiscipline[clubId] ?? []).map((d) => d.name),
+      ...(injuredByClub[clubId] ?? []),
+    ])];
     const infoFor = (sideClub, sideFormationId, sideLineup) => ({
       inField: lineupOverall(sideClub, sideLineup),
       drop: referenceOverall(sideClub, sideFormationId)
         - lineupOverall(sideClub, buildLineup(sideClub, sideFormationId, unavailableFor(sideClub.id), {})),
     });
-    const oppId = nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home;
+    const oppId = currentFixture.home === season.clubId ? currentFixture.away : currentFixture.home;
     const oppClub = teamById[oppId];
     // Formação situacional da IA nesta partida (retranca sobretudo
-    // contra superior), com a mesma semente que playRound usa — o
-    // pré-jogo mostra exatamente a formação que entra em campo.
+    // contra superior), com a mesma semente que playRound/playCup usam —
+    // o pré-jogo mostra exatamente a formação que entra em campo.
     const oppFormationId = aiFormationFor(oppId, season.clubId, {
-      seed: `${season.seasonSeed ?? "legado"}:${season.round}`,
-      isHome: nextFixture.home === oppId,
+      seed: pendingCup
+        ? `${season.seasonSeed ?? "legado"}:cup:${pendingCup.stage.id}:${pendingCup.tie.id}`
+        : `${season.seasonSeed ?? "legado"}:${season.round}`,
+      isHome: currentFixture.home === oppId,
     });
     return {
       [season.clubId]: infoFor(club, formationId, myLineup),
@@ -375,6 +613,8 @@ export default function App() {
       patrimonio: season.patrimonio,
       formationId,
       tacticId: season.tacticId,
+      careerYear: (season.careerYear ?? 1) + 1,
+      qualifiers: season.sobeDesce.qualifiers ?? null,
     }));
     setTab("jogo");
   }
@@ -392,28 +632,35 @@ function clubHistory(results, clubId) {
 }
 
 function playRound() {
-    if (!season || finished || pendingDecision) return;
+    if (!season || finished || pendingDecision || pendingCup) return;
     const tactic = TACTICS.find((t) => t.id === season.tacticId);
     const isPlayoffRound = season.round >= 38; // pernas do playoff (B, 3º–6º)
     const ctx = {
       clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale,
       formationId, lineupOverrides,
     };
+    const extraInjured = activeInjuredByClub(season);
     // Divisão do jogador: rodada completa com tudo guardado.
     const formationSeed = `${season.seasonSeed ?? "legado"}:${season.round}`;
-    const simMine = simulateDivisionRound(fixtures[season.round], season.results, season.health ?? {}, ctx, formationSeed);
+    const simMine = simulateDivisionRound(fixtures[season.round], season.results, season.health ?? {}, ctx, formationSeed, extraInjured);
     const matches = simMine.matches;
     let health = simMine.health;
     let table = season.table;
     if (!isPlayoffRound) for (const m of matches) table = applyResult(table, m);
-    // Outra divisão em paralelo, no mesmo clique (versão enxuta no save).
-    let other = season.other;
-    if (!isPlayoffRound && other) {
-      const simOther = simulateDivisionRound(other.fixtures[season.round], other.results, health, null, formationSeed);
-      health = simOther.health;
-      let otherTable = other.table;
-      for (const m of simOther.matches) otherTable = applyResult(otherTable, m);
-      other = { ...other, table: otherTable, results: [...other.results, simOther.matches.map(slimMatch)] };
+    // Outras divisões em paralelo, no mesmo clique (versão enxuta).
+    let others = season.others ?? {};
+    if (!isPlayoffRound) {
+      const nextOthers = { ...others };
+      for (const div of DIVISIONS) {
+        if (div === division || !nextOthers[div]) continue;
+        const other = nextOthers[div];
+        const simOther = simulateDivisionRound(other.fixtures[season.round], other.results, health, null, formationSeed, extraInjured);
+        health = simOther.health;
+        let otherTable = other.table;
+        for (const m of simOther.matches) otherTable = applyResult(otherTable, m);
+        nextOthers[div] = { ...other, table: otherTable, results: [...other.results, simOther.matches.map(slimMatch)] };
+      }
+      others = nextOthers;
     }
     const mine = matches.find((m) => m.home === season.clubId || m.away === season.clubId);
     const myGoals = mine.home === season.clubId ? mine.homeGoals : mine.awayGoals;
@@ -427,10 +674,10 @@ function playRound() {
       history: clubHistory(season.results, season.clubId),
     });
     const atHome = mine.home === season.clubId;
-    // 0.5: na Série B a receita cai para ~55% e o custo fixo também cai
-    // (1,6 → 1,1). Sem confisco na queda: o castigo é o ano de receita menor.
-    const revenueFactor = division === "B" ? 0.55 : 1;
-    const fixedCost = division === "B" ? 1.1 : 1.6;
+    // Receita por divisão: B ~55% da A, C ~30%; custo fixo cai junto.
+    // Sem confisco na queda: o castigo é o ano de receita menor.
+    const revenueFactor = division === "B" ? 0.55 : division === "C" ? 0.3 : 1;
+    const fixedCost = division === "B" ? 1.1 : division === "C" ? 0.7 : 1.6;
     const revenue = ((atHome ? 2.4 : 1.1) + (result === "win" ? 1.2 : result === "draw" ? 0.5 : 0)) * revenueFactor - tactic.cost;
     const round = season.round + 1;
     const results = [...season.results, matches];
@@ -439,6 +686,16 @@ function playRound() {
     let playoff = season.playoff ?? null;
     let sobeDesce = null;
     let finalize = false;
+
+    // Fases de copa sem o jogador vencidas no calendário andam junto.
+    const auto = processAutoCups(
+      { ...season, table, others, results, round },
+      season.cups ?? null, health, season.injuryLog ?? [], round);
+    const cups = auto.cups;
+    health = auto.health;
+    const injuryLog = auto.injuryLog;
+    const copaChampion = cups?.copaBrasil?.champion ?? null;
+    const tableOf = (div) => (div === division ? table : others[div].table);
 
     if (round === 38) {
       const myPos = sortedAfter.findIndex((r) => r.id === season.clubId) + 1;
@@ -449,13 +706,12 @@ function playRound() {
           playoff.ties.map((t) => ({ home: t.worse, away: t.better })),
           playoff.ties.map((t) => ({ home: t.better, away: t.worse }))];
       } else {
-        const tableA = division === "A" ? table : other.table;
-        const tableB = division === "B" ? table : other.table;
-        const resultsB = division === "B" ? results : other.results;
-        const sim = simulatePlayoff(sortTable(tableB), resultsB, health, season.seasonSeed ?? "legado");
+        const resultsB = division === "B" ? results : others.B.results;
+        const sim = simulatePlayoff(sortTable(tableOf("B")), resultsB, health,
+          season.seasonSeed ?? "legado", activeInjuredByClub({ ...season, injuryLog, round }));
         health = sim.health;
         playoff = { ties: sim.ties };
-        sobeDesce = computeSobeDesce(tableA, tableB, playoff);
+        sobeDesce = computeSobeDesce(tableOf("A"), tableOf("B"), tableOf("C"), playoff, copaChampion);
         finalize = true;
       }
     } else if (isPlayoffRound && playoff) {
@@ -464,26 +720,90 @@ function playRound() {
       playoff = { ties };
       if (round === 40) {
         for (const tie of playoff.ties) tie.winner = tieWinner(tie);
-        sobeDesce = computeSobeDesce(other.table, table, playoff);
+        sobeDesce = computeSobeDesce(tableOf("A"), tableOf("B"), tableOf("C"), playoff, copaChampion);
         finalize = true;
       }
     }
-    if (finalize && sobeDesce.promoted.includes(season.clubId)) {
+    if (finalize && sobeDesce.promotedToA.includes(season.clubId)) {
       patrimonio = Number((patrimonio + ACCESS_BONUS).toFixed(1));
     }
+    if (finalize && sobeDesce.promotedToB.includes(season.clubId)) {
+      patrimonio = Number((patrimonio + ACCESS_BONUS_B).toFixed(1));
+    }
     const next = {
-      ...season, health, table, other, results, round,
-      fixtures: nextFixtures, playoff, sobeDesce,
+      ...season, health, table, others, results, round,
+      fixtures: nextFixtures, playoff, sobeDesce, cups, injuryLog,
       patrimonio,
       morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
       // Primeiro o resultado acontecendo no timer da partida (com sons);
       // depois o relatório completo e a consequência (sobe/desce).
       phase: "live",
       lastDecision: null,
+      lastPlayed: {
+        match: mine,
+        label: round === 39 ? "Playoff de acesso · ida"
+          : round === 40 ? "Playoff de acesso · volta"
+          : `Série ${division} · Rodada ${round}`,
+        note: null,
+      },
     };
     setSeason(next);
     setTab("jogo");
     if (finalize && !season.archived) archive(next);
+  }
+
+  // Jogo de copa do jogador: mesma escalação, tática, timer e crônica da
+  // liga. A fase inteira é simulada (os outros confrontos, enxutos), a
+  // premiação por avançar entra no patrimônio e lesão/desgaste valem
+  // igual — rodar o elenco entre liga e copa vira decisão.
+  function playCup() {
+    if (!season || !pendingCup) return;
+    const { cup, stage, tie } = pendingCup;
+    const tactic = TACTICS.find((t) => t.id === season.tacticId);
+    const ctx = {
+      clubId: season.clubId, tactic, bonus: season.bonus, morale: season.morale,
+      formationId, lineupOverrides,
+    };
+    const sim = simulateCupStage(season, cup, stage, season.health ?? {}, ctx);
+    const completed = completeCupStage(season.cups, cup.id, stage.id, sim.matchesByTieId, season.clubId);
+    const mine = sim.playerMatch;
+    const myGoals = mine.home === season.clubId ? mine.homeGoals : mine.awayGoals;
+    const oppGoals = mine.home === season.clubId ? mine.awayGoals : mine.homeGoals;
+    const result = myGoals > oppGoals ? "win" : myGoals < oppGoals ? "loss" : "draw";
+    mine.narrative = matchNarrative(mine, {
+      clubId: season.clubId, round: season.round, division,
+      position: myPosition, points: myRow?.points ?? 0,
+      history: clubHistory(season.results, season.clubId),
+    });
+    const decidedTie = completed.cups[cup.id].stages
+      .find((s) => s.id === stage.id).ties.find((t) => t.id === tie.id);
+    const notes = [];
+    if (decidedTie?.pens) {
+      notes.push(`Decisão nos pênaltis: ${teamById[decidedTie.home].name} ${decidedTie.pens.home} x ${decidedTie.pens.away} ${teamById[decidedTie.away].name}.`);
+    }
+    if (stage.leg === 2 && decidedTie?.leg1) {
+      notes.push(`Agregado: ${teamById[decidedTie.firstLegHome].name} ${decidedTie.leg1.homeGoals + decidedTie.leg2.awayGoals} x ${decidedTie.leg1.awayGoals + decidedTie.leg2.homeGoals} ${teamById[decidedTie.home].name}.`);
+    }
+    if (completed.champion === season.clubId) notes.push(`🏆 CAMPEÃO DA ${cup.name.toUpperCase()}!`);
+    else if (completed.advanced) notes.push(`Classificado na ${cup.name}!`);
+    else if (completed.eliminated) notes.push(`Eliminado na ${cup.name} (${stage.label.toLowerCase()}).`);
+    if (completed.prize > 0) notes.push(`Premiação da fase: +${money(completed.prize)} de patrimônio.`);
+    // Fases automáticas de outras copas vencidas no calendário andam junto.
+    const auto = processAutoCups(season, completed.cups, sim.health,
+      [...(season.injuryLog ?? []), ...sim.newInjuries], season.round);
+    setSeason({
+      ...season,
+      cups: auto.cups, health: auto.health, injuryLog: auto.injuryLog,
+      patrimonio: Number((season.patrimonio + completed.prize).toFixed(1)),
+      morale: clamp(season.morale + tactic.morale + (result === "win" ? 7 : result === "draw" ? 1 : -7)),
+      phase: "live",
+      lastPlayed: {
+        match: mine,
+        label: `${cup.name} · ${stage.slotLabel}`,
+        note: notes.join(" ") || null,
+      },
+    });
+    setTab("jogo");
   }
 
   function archive(finalSeason) {
@@ -493,14 +813,19 @@ function playRound() {
     const sd = finalSeason.sobeDesce;
     const div = finalSeason.division ?? "A";
     const outcome = div === "A"
-      ? (pos === 1 ? "campeao" : sd?.relegated.includes(finalSeason.clubId) ? "rebaixado" : "ficou")
-      : (sd?.promoted.includes(finalSeason.clubId) ? "acesso" : pos >= 17 ? "z4-b" : "ficou");
+      ? (pos === 1 ? "campeao" : sd?.relegatedA.includes(finalSeason.clubId) ? "rebaixado" : "ficou")
+      : div === "B"
+      ? (pos === 1 ? "campeao-b" : sd?.promotedToA.includes(finalSeason.clubId) ? "acesso"
+        : sd?.relegatedB.includes(finalSeason.clubId) ? "rebaixado-b" : "ficou")
+      : (pos === 1 ? "campeao-c" : sd?.promotedToB.includes(finalSeason.clubId) ? "acesso-b" : "ficou");
     const entry = {
       id: `${Date.now()}`, date: new Date().toISOString(), clubId: finalSeason.clubId,
       division: div, outcome,
       position: pos, points: row.points, wins: row.wins, draws: row.draws, losses: row.losses,
       gf: row.gf, ga: row.ga, championId: table[0].id,
-      promoted: sd?.promoted ?? [], relegated: sd?.relegated ?? [],
+      promoted: sd?.promotedToA ?? [], relegated: sd?.relegatedA ?? [],
+      promotedToB: sd?.promotedToB ?? [], relegatedB: sd?.relegatedB ?? [],
+      cups: cupsSummary(finalSeason.cups, finalSeason.clubId),
       patrimonio: finalSeason.patrimonio, summary: buildSummary(finalSeason),
     };
     setHistory((h) => [entry, ...h]);
@@ -529,28 +854,36 @@ function playRound() {
     const div = s.division ?? "A";
     const sd = s.sobeDesce;
     const namesOf = (ids) => (ids ?? []).map((id) => teamById[id].name).join(", ");
-    const names = (rows) => rows.map((r) => teamById[r.id].name).join(", ");
-    const verdict = div === "B"
+    const verdict = div === "C"
+      ? (pos === 1 ? "CAMPEÃO DA SÉRIE C — acesso garantido! 🏆"
+        : sd?.promotedToB.includes(s.clubId) ? "ACESSO! Rumo à Série B! 🎉"
+        : pos >= 17 ? "Z4 da Série C. Ano para esquecer — mas o clube fica na C."
+        : "Temporada de meio de tabela na Série C.")
+      : div === "B"
       ? (pos === 1 ? "CAMPEÃO DA SÉRIE B — acesso garantido! 🏆"
-        : sd?.promoted.includes(s.clubId) ? "ACESSO! De volta à Série A! 🎉"
+        : sd?.promotedToA.includes(s.clubId) ? "ACESSO! De volta à Série A! 🎉"
+        : sd?.relegatedB.includes(s.clubId) ? "Rebaixado para a Série C. Que temporada dura."
         : pos >= 3 && pos <= 6 ? "Caiu no playoff de acesso. Que temporada dura."
-        : pos >= 17 ? "Z4 da Série B. Ano para esquecer — mas o clube fica na B."
         : "Temporada de meio de tabela na Série B.")
-      : (pos === 1 ? "CAMPEÃO BRASILEIRO! 🏆" : pos <= 5 ? "Vaga na Libertadores!" : pos <= 7 ? "Pré-Libertadores garantida." : pos <= 13 ? "Sul-Americana garantida." : pos >= 17 ? "Rebaixado para a Série B. Que temporada dura." : "Temporada de meio de tabela.");
+      : (pos === 1 ? "CAMPEÃO BRASILEIRO! 🏆" : pos <= 6 ? "Vaga na Libertadores!" : pos <= 12 ? "Sul-Americana garantida." : pos >= 17 ? "Rebaixado para a Série B. Que temporada dura." : "Temporada de meio de tabela.");
+    const cupLines = CUP_IDS.flatMap((cupId) => {
+      const cup = s.cups?.[cupId];
+      if (!cup?.champion) return [];
+      const phase = cupPhaseReached(cup, s.clubId);
+      return [`${cup.name}: campeão ${teamById[cup.champion].name}${phase ? ` · ${teamById[s.clubId].name} parou em: ${phase}` : ""}.`];
+    });
     return [
       `⚽ Mini Manager Brasileirão — resumo da temporada (Série ${div})`,
       `${teamById[s.clubId].name}: ${pos}º lugar, ${row.points} pontos (${row.wins}V ${row.draws}E ${row.losses}D, ${row.gf} gols pró, ${row.ga} contra).`,
       verdict,
-      div === "B"
-        ? `Campeão da Série B: ${teamById[table[0].id].name} (${table[0].points} pts).`
-        : `Campeão: ${teamById[table[0].id].name} (${table[0].points} pts).`,
-      ...(div === "A" ? [
-        `Libertadores: ${names(table.slice(0, 5))}.`,
-        `Pré-Libertadores: ${names(table.slice(5, 7))}.`,
-        `Sul-Americana: ${names(table.slice(7, 13))}.`,
-      ] : []),
-      sd ? `Subiram para a Série A: ${namesOf(sd.promoted)}.` : "",
-      sd ? `Caíram para a Série B: ${namesOf(sd.relegated)}.` : "",
+      `Campeão da Série ${div}: ${teamById[table[0].id].name} (${table[0].points} pts).`,
+      ...cupLines,
+      sd?.qualifiers ? `Libertadores do ano que vem: ${namesOf(sd.qualifiers.libertadores)}.` : "",
+      sd?.qualifiers ? `Sul-Americana do ano que vem: ${namesOf(sd.qualifiers.sulAmericana)}.` : "",
+      sd ? `Subiram para a Série A: ${namesOf(sd.promotedToA)}.` : "",
+      sd ? `Caíram para a Série B: ${namesOf(sd.relegatedA)}.` : "",
+      sd ? `Subiram para a Série B: ${namesOf(sd.promotedToB)}.` : "",
+      sd ? `Caíram para a Série C: ${namesOf(sd.relegatedB)}.` : "",
       st.scorers[0] ? `Artilheiro da Série ${div}: ${st.scorers[0].name} (${teamById[st.scorers[0].teamId].name}), ${st.scorers[0].goals} gols.` : "",
       st.assists[0] ? `Líder de assistências da Série ${div}: ${st.assists[0].name} (${teamById[st.assists[0].teamId].name}), ${st.assists[0].assists}.` : "",
       `Patrimônio final: ${money(s.patrimonio)}.`,
@@ -573,27 +906,28 @@ function playRound() {
       <main className="choose-main">
         <div className="faixa faixa-neutra" aria-hidden="true"><span /><span /><span /></div>
         <header className="hero">
-          <p className="eyebrow">Séries A e B · 38 rodadas · atualização 0.5</p>
+          <p className="eyebrow">Séries A, B e C · Copa do Brasil · Libertadores · Sul-Americana</p>
           <h1>Mini Manager <span className="title-club">Brasileirão</span></h1>
           <p className="hero-subtitle m-only">Escolha seu clube e comande a temporada inteira.</p>
           <div className="intro">
-            <p>Você é o treinador de um dos <strong>40 clubes</strong> das Séries A e B. São <strong>38 rodadas</strong> por divisão, ida e volta — e as duas divisões rodam em paralelo, com <strong>acesso e rebaixamento de verdade</strong>: caiu, você joga a Série B na temporada seguinte; subiu, volta para a elite.</p>
+            <p>Você é o treinador de um dos <strong>60 clubes</strong> das Séries A, B e C. São <strong>38 rodadas</strong> por divisão, ida e volta — e as três divisões rodam em paralelo, com <strong>acesso e rebaixamento de verdade</strong>: caiu, você joga a divisão de baixo na temporada seguinte; subiu, volta para a elite. No meio do caminho, as <strong>copas</strong> intercaladas: Copa do Brasil toda temporada e, do segundo ano em diante, Libertadores ou Sul-Americana para quem se classificou.</p>
             <ol>
               <li><strong>Escolha seu clube</strong> e, a cada partida, defina a tática (pressão total, equilíbrio, retranca ou base e ousadia), a <strong>formação</strong> (4-3-3, 4-4-2, 4-2-3-1, 3-5-2 ou 5-3-2) e ajuste os titulares trocando por reservas do mesmo setor. Cada jogador tem seu <strong>overall</strong> — e o do time é a média dos 11 em campo, então desfalque e troca pesam no número.</li>
-              <li><strong>Cuide do patrimônio e da moral</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora), então rodízio importa.</li>
-              <li><strong>Some pontos e suba na tabela:</strong> na Série A, o 1º é campeão, do 1º ao 5º vai à Libertadores e os quatro últimos caem para a B. Na Série B, 1º e 2º sobem direto e do 3º ao 6º disputam o <strong>playoff de acesso</strong>. Dá para começar direto na B e construir a subida.</li>
+              <li><strong>Cuide do patrimônio e da moral</strong> do elenco: quem joga sempre acumula <strong>desgaste</strong> e pode se <strong>lesionar</strong> (no máximo 8 rodadas fora) — e jogo de copa cansa igual jogo de liga, então rodízio importa.</li>
+              <li><strong>Some pontos e suba na tabela:</strong> na Série A, o 1º é campeão, o <strong>G6 vai à Libertadores</strong>, do 7º ao 12º à Sul-Americana e os quatro últimos caem para a B. Na Série B, 1º e 2º sobem direto, do 3º ao 6º disputam o <strong>playoff de acesso</strong> e os quatro últimos caem para a C. Na Série C, os quatro primeiros sobem. Dá para começar direto na B ou na C e construir a subida.</li>
+              <li><strong>Dispute as copas:</strong> a <strong>Copa do Brasil</strong> junta os 60 clubes mais 4 convidados regionais sorteados, com chaveamento sorteado no início da temporada — e o campeão garante vaga na Libertadores. Do segundo ano, quem se classificou joga <strong>Libertadores ou Sul-Americana</strong> contra os grandes da América do Sul, com grupos e mata-mata até a final única.</li>
             </ol>
             <p className="hint">Você pode trocar de clube (inclusive de divisão) até jogar a 1ª rodada. A carreira salva automaticamente neste aparelho, temporada após temporada.</p>
           </div>
         </header>
         <div className="division-toggle" role="group" aria-label="Escolha a divisão">
-          {[["A", "Série A"], ["B", "Série B"]].map(([id, label]) => (
+          {[["A", "Série A"], ["B", "Série B"], ["C", "Série C"]].map(([id, label]) => (
             <button key={id} className={chooseDivision === id ? "active" : ""} aria-pressed={chooseDivision === id}
               onClick={() => { setChooseDivision(id); setPreviewId(null); }}>{label}</button>
           ))}
         </div>
         <section className="club-grid" aria-label="Escolha seu clube" onMouseLeave={() => setPreviewId(null)}>
-          {(chooseDivision === "A" ? CLUBS_A : CLUBS_B).map((c) => (
+          {(chooseDivision === "A" ? CLUBS_A : chooseDivision === "B" ? CLUBS_B : CLUBS_C).map((c) => (
             <button key={c.id} className="club-card" onClick={() => chooseClub(c.id)} style={{ "--club": c.color }}
               onMouseEnter={() => setPreviewId(c.id)} onFocus={() => setPreviewId(c.id)} onBlur={() => setPreviewId(null)}>
               <Crest club={c} size={64} />
@@ -618,7 +952,7 @@ function playRound() {
           clicáveis em qualquer fase (inclusive no fim de jogo/relatório),
           para consultar a tabela antes de confirmar. */}
       <nav className="tabs" ref={tabsRef} aria-label="Seções do jogo">
-        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["artilharia", "Artilharia"], ["elenco", "Elenco"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
+        {[["jogo", "Meu jogo"], ["tabela", "Tabela"], ["copas", "Copas"], ["artilharia", "Artilharia"], ["elenco", "Elenco"], ["calendario", "Calendário"], ["historico", `Histórico${history.length ? ` (${history.length})` : ""}`]].map(([id, label]) => (
           <button key={id} className={tab === id ? "active" : ""} aria-pressed={tab === id} onClick={() => selectTab(id)}>{label}</button>
         ))}
       </nav>
@@ -650,16 +984,19 @@ function playRound() {
       {season.phase === "live" && lastMatch && (
         <div className="live-wrap" hidden={tab !== "jogo"}>
           <LiveMatch match={lastMatch} round={season.round} clubId={season.clubId}
-            label={season.round === 39 ? "Playoff de acesso · ida" : season.round === 40 ? "Playoff de acesso · volta" : `Série ${division} · Rodada ${season.round}`}
+            label={season.lastPlayed?.label ?? `Série ${division} · Rodada ${season.round}`}
             onFinish={() => setSeason({ ...season, phase: "report" })} />
         </div>
       )}
 
       {tab === "jogo" && (
         <>
-          {season.phase === "preview" && nextFixture && (
+          {season.phase === "preview" && (nextFixture || pendingCup) && (
             <section className="panel">
-              <h2>{season.round === 38 ? "Playoff de acesso — jogo de ida" : season.round === 39 ? "Playoff de acesso — jogo de volta" : `Série ${division} · Rodada ${season.round + 1}: próximo jogo`}</h2>
+              <h2>{pendingCup ? `🏆 ${pendingCup.cup.name} · ${pendingCup.stage.slotLabel}` : season.round === 38 ? "Playoff de acesso — jogo de ida" : season.round === 39 ? "Playoff de acesso — jogo de volta" : `Série ${division} · Rodada ${season.round + 1}: próximo jogo`}</h2>
+              {pendingCup && (
+                <p className="hint">Jogo de copa entre rodadas do Brasileirão: desgaste e lesão valem igual, e a suspensão por cartão é só desta competição. {pendingCup.stage.leg === 1 ? "É o jogo de ida — a volta decide, com pênaltis se o agregado empatar." : pendingCup.stage.leg === 2 ? "É o jogo de volta: quem passar no agregado avança; empate vai para os pênaltis." : pendingCup.stage.phaseId === "grupos" ? "Fase de grupos: os dois primeiros de cada grupo e os quatro melhores terceiros avançam às oitavas." : "Mata-mata em jogo único: empate vai para os pênaltis."}</p>
+              )}
               {inPlayoff && season.playoff && (
                 <div className="playoff-box">
                   <h3>🎟️ Playoff de acesso à Série A</h3>
@@ -673,16 +1010,28 @@ function playRound() {
                 </div>
               )}
               {season.lastDecision && <p className="hint">Decisão de bastidores: {season.lastDecision}.</p>}
-              <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} division={division} discipline={disciplineNow} medical={medicalNow} overallInfo={overallInfo}
-                formations={{
-                  [season.clubId]: formationId,
-                  [nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]:
-                    overallInfo[nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]?.formationId
-                      ?? defaultFormationFor(nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home),
-                }} />
+              {pendingCup ? (
+                <CupPreMatch cup={pendingCup.cup} stage={pendingCup.stage} tie={pendingCup.tie}
+                  clubId={season.clubId} discipline={cupDisciplineNow} medical={medicalNow}
+                  overallInfo={overallInfo}
+                  formations={{
+                    [season.clubId]: formationId,
+                    [pendingCup.tie.home === season.clubId ? pendingCup.tie.away : pendingCup.tie.home]:
+                      overallInfo[pendingCup.tie.home === season.clubId ? pendingCup.tie.away : pendingCup.tie.home]?.formationId
+                        ?? defaultFormationFor(pendingCup.tie.home === season.clubId ? pendingCup.tie.away : pendingCup.tie.home),
+                  }} />
+              ) : (
+                <PreMatchPanel fixture={nextFixture} table={season.table} results={season.results} round={season.round + 1} division={division} discipline={disciplineNow} medical={medicalNow} overallInfo={overallInfo}
+                  formations={{
+                    [season.clubId]: formationId,
+                    [nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]:
+                      overallInfo[nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home]?.formationId
+                        ?? defaultFormationFor(nextFixture.home === season.clubId ? nextFixture.away : nextFixture.home),
+                  }} />
+              )}
               <LineupPanel
                 club={club} lineup={myLineup} formationId={formationId}
-                suspended={disciplineNow[season.clubId] ?? []}
+                suspended={activeDiscipline[season.clubId] ?? []}
                 injured={medicalNow.injured[season.clubId] ?? []}
                 health={season.health ?? {}}
                 selectedSlot={selectedSlot} setSelectedSlot={setSelectedSlot}
@@ -722,7 +1071,7 @@ function playRound() {
                   </button>
                 ))}
               </div>
-              <button className="primary big" onClick={playRound}>{season.round === 38 ? "Jogar a ida do playoff" : season.round === 39 ? "Jogar a volta do playoff" : `Jogar a rodada ${season.round + 1}`}</button>
+              <button className="primary big" onClick={pendingCup ? playCup : playRound}>{pendingCup ? `Jogar a ${pendingCup.cup.name}` : season.round === 38 ? "Jogar a ida do playoff" : season.round === 39 ? "Jogar a volta do playoff" : `Jogar a rodada ${season.round + 1}`}</button>
               {season.round === 0 && (
                 <button className="ghost" onClick={restart}>Trocar de clube</button>
               )}
@@ -736,30 +1085,50 @@ function playRound() {
 
           {season.phase === "report" && lastMatch && (
             <MatchReport match={lastMatch} clubId={season.clubId} round={season.round} position={myPosition} points={myRow.points} division={division} history={clubHistory(season.results.slice(0, -1), season.clubId)}
-              note={season.lastDecision ? `Decisão de bastidores: ${season.lastDecision}.` : null}
+              title={season.lastPlayed?.label ?? null}
+              note={season.lastPlayed?.note ?? (season.lastDecision ? `Decisão de bastidores: ${season.lastDecision}.` : null)}
               continueLabel={pendingDecision ? "⏸️ Continuar para a decisão" : finished ? "Ver o sobe e desce da temporada" : season.round === 38 ? "Continuar para o playoff de acesso" : season.round === 39 ? "Continuar para a volta do playoff" : `Continuar para a rodada ${season.round + 1}`}
               onContinue={() => setSeason({ ...season, phase: pendingDecision ? "decision" : finished ? "final" : "preview" })} />
           )}
 
           {season.phase === "final" && season.sobeDesce && (() => {
             const sd = season.sobeDesce;
-            const promotedMe = sd.promoted.includes(season.clubId);
-            const relegatedMe = sd.relegated.includes(season.clubId);
-            const nextDiv = sd.nextComposition.A.includes(season.clubId) ? "A" : "B";
-            const headline = division === "A" && myPosition === 1 ? "🏆 Campeão brasileiro!"
+            const promotedA = sd.promotedToA.includes(season.clubId);
+            const promotedB = sd.promotedToB.includes(season.clubId);
+            const relegatedA = sd.relegatedA.includes(season.clubId);
+            const relegatedB = sd.relegatedB.includes(season.clubId);
+            const nextDiv = DIVISIONS.find((d) => sd.nextComposition[d].includes(season.clubId)) ?? division;
+            const cupTitles = CUP_IDS.filter((id) => season.cups?.[id]?.champion === season.clubId);
+            const headline = cupTitles.length
+              ? `🏆 Campeão da ${season.cups[cupTitles[0]].name}!`
+              : division === "A" && myPosition === 1 ? "🏆 Campeão brasileiro!"
               : division === "B" && myPosition === 1 ? "🏆 Campeão da Série B!"
-              : promotedMe ? "🎉 Acesso! De volta à Série A!"
-              : relegatedMe ? "⬇️ Rebaixado para a Série B"
+              : division === "C" && myPosition === 1 ? "🏆 Campeão da Série C!"
+              : promotedA ? "🎉 Acesso! De volta à Série A!"
+              : promotedB ? "🎉 Acesso! Rumo à Série B!"
+              : relegatedA ? "⬇️ Rebaixado para a Série B"
+              : relegatedB ? "⬇️ Rebaixado para a Série C"
               : "Fim da temporada";
-            const consequence = promotedMe
+            const consequence = promotedA
               ? `O ${club.name} subiu para a Série A${sd.viaPlayoff.includes(season.clubId) ? " pelo playoff" : ""} e ainda embolsou o bônus de acesso de ${money(ACCESS_BONUS)} de patrimônio.`
-              : relegatedMe
+              : promotedB
+              ? `O ${club.name} subiu para a Série B e embolsou o bônus de acesso de ${money(ACCESS_BONUS_B)} de patrimônio.`
+              : relegatedA
               ? `O ${club.name} caiu para a Série B. Na próxima temporada, a missão é subir — 38 rodadas, receita menor e o playoff como rede de proteção.`
-              : division === "B" && myPosition >= 17
-              ? `O ${club.name} terminou no Z4 da Série B, mas fica na B: a próxima temporada é para sair do fundo e brigar pelo acesso.`
-              : division === "B"
-              ? `O ${club.name} segue na Série B. Na próxima temporada, o acesso é a missão.`
+              : relegatedB
+              ? `O ${club.name} caiu para a Série C. Na próxima temporada, a missão é voltar — os quatro primeiros sobem para a B.`
+              : division === "C" && myPosition >= 17
+              ? `O ${club.name} terminou no Z4 da Série C, mas fica na C: a próxima temporada é para sair do fundo e brigar pelo acesso.`
+              : division !== "A"
+              ? `O ${club.name} segue na Série ${division}. Na próxima temporada, o acesso é a missão.`
               : `O ${club.name} segue na Série A para a próxima temporada.`;
+            const listOf = (ids, noteOf = () => "") => (
+              <ul>
+                {ids.map((id) => (
+                  <li key={id}><Crest club={teamById[id]} size={26} /> {teamById[id].name}{noteOf(id) ? <small> ({noteOf(id)})</small> : ""}</li>
+                ))}
+              </ul>
+            );
             return (
             <section className="panel final">
               <h2>{headline}</h2>
@@ -768,6 +1137,27 @@ function playRound() {
                 ({myRow.wins}V {myRow.draws}E {myRow.losses}D). Campeão da Série {division}: <strong>{teamById[sorted[0].id].name}</strong>.
               </p>
               <p className="final-line">{consequence}</p>
+              {season.cups && (
+                <div className="playoff-box">
+                  <h3>🏆 Copas da temporada</h3>
+                  {CUP_IDS.filter((id) => season.cups[id]).map((id) => {
+                    const cup = season.cups[id];
+                    const phase = cupPhaseReached(cup, season.clubId);
+                    return (
+                      <p key={id} className="hint">
+                        {cup.name}: campeão <strong>{cup.champion ? teamById[cup.champion].name : "—"}</strong>
+                        {phase ? ` · o ${club.name} parou em: ${phase}` : ""}
+                      </p>
+                    );
+                  })}
+                  {sd.qualifiers && (
+                    <p className="hint">
+                      Libertadores do ano que vem: {sd.qualifiers.libertadores.map((id) => teamById[id].name).join(", ")}.
+                      {" "}Sul-Americana: {sd.qualifiers.sulAmericana.map((id) => teamById[id].name).join(", ")}.
+                    </p>
+                  )}
+                </div>
+              )}
               <div className="final-stats m-only">
                 <span>Divisão<strong>Série {division}</strong></span>
                 <span>Posição<strong>{myPosition}º</strong></span>
@@ -779,22 +1169,19 @@ function playRound() {
               <div className="sobe-desce">
                 <div>
                   <h3>⬆️ Subiram para a Série A</h3>
-                  <ul>
-                    {sd.direct.map((id) => (
-                      <li key={id}><Crest club={teamById[id]} size={26} /> {teamById[id].name} <small>(acesso direto)</small></li>
-                    ))}
-                    {sd.viaPlayoff.map((id) => (
-                      <li key={id}><Crest club={teamById[id]} size={26} /> {teamById[id].name} <small>(playoff)</small></li>
-                    ))}
-                  </ul>
+                  {listOf(sd.promotedToA, (id) => sd.viaPlayoff.includes(id) ? "playoff" : "acesso direto")}
                 </div>
                 <div>
                   <h3>⬇️ Caíram para a Série B</h3>
-                  <ul>
-                    {sd.relegated.map((id) => (
-                      <li key={id}><Crest club={teamById[id]} size={26} /> {teamById[id].name}</li>
-                    ))}
-                  </ul>
+                  {listOf(sd.relegatedA)}
+                </div>
+                <div>
+                  <h3>⬆️ Subiram para a Série B</h3>
+                  {listOf(sd.promotedToB)}
+                </div>
+                <div>
+                  <h3>⬇️ Caíram para a Série C</h3>
+                  {listOf(sd.relegatedB)}
                 </div>
               </div>
               {sd.playoff && (
@@ -820,7 +1207,7 @@ function playRound() {
 
           {!finished && lastMatch && season.phase === "preview" && (
             <section className="panel my-game">
-              <h2>Meu último jogo ({season.round > 38 ? "playoff de acesso" : `rodada ${season.round}`})</h2>
+              <h2>Meu último jogo ({season.lastPlayed?.label ?? (season.round > 38 ? "playoff de acesso" : `rodada ${season.round}`)})</h2>
               <ScoreLine match={lastMatch} />
               <p>{club.name} em {myPosition}º na Série {division}, com {myRow.points} pontos na campanha.</p>
             </section>
@@ -834,24 +1221,28 @@ function playRound() {
         <section className="panel">
           <h2>Tabela da Série {shown}</h2>
           <div className="division-toggle" role="group" aria-label="Divisão da tabela">
-            {[["A", "Série A"], ["B", "Série B"]].map(([id, label]) => (
+            {[["A", "Série A"], ["B", "Série B"], ["C", "Série C"]].map(([id, label]) => (
               <button key={id} className={shown === id ? "active" : ""} aria-pressed={shown === id}
                 onClick={() => setTableDivision(id)}>{label}{id === division ? " (seu clube)" : ""}</button>
             ))}
           </div>
-          <StandingsTable teams={shown === division ? season.table : season.other.table}
+          <StandingsTable teams={divisionState(season, shown)?.table ?? []}
             highlightId={season.clubId} division={shown} />
         </section>
         );
       })()}
 
+      {tab === "copas" && (
+        <CupsPanel season={season} club={club} />
+      )}
+
       {tab === "artilharia" && (() => {
         const shown = statsDivision ?? division;
-        const shownStats = shown === division ? stats : otherStats;
+        const shownStats = statsByDivision[shown] ?? { scorers: [], assists: [] };
         return (
         <section className="panel">
           <div className="division-toggle" role="group" aria-label="Divisão da artilharia">
-            {[["A", "Série A"], ["B", "Série B"]].map(([id, label]) => (
+            {[["A", "Série A"], ["B", "Série B"], ["C", "Série C"]].map(([id, label]) => (
               <button key={id} className={shown === id ? "active" : ""} aria-pressed={shown === id}
                 onClick={() => setStatsDivision(id)}>{label}{id === division ? " (seu clube)" : ""}</button>
             ))}
@@ -903,6 +1294,37 @@ function playRound() {
               );
             })}
           </ol>
+          {season.cups && (
+            <>
+              <h3>🏆 Jogos de copa do {club.name}</h3>
+              <ol className="calendar">
+                {CUP_IDS.flatMap((cupId) => {
+                  const cup = season.cups[cupId];
+                  if (!cup) return [];
+                  return cup.stages.flatMap((stage) => stage.ties
+                    .filter((t) => t.home === season.clubId || t.away === season.clubId)
+                    .map((tie) => {
+                      const played = stage.leg === 2 ? tie.leg2 : tie.leg1;
+                      const oppId = tie.home === season.clubId ? tie.away : tie.home;
+                      return (
+                        <li key={`${stage.id}-${tie.id}`} className={played ? "played" : ""}>
+                          <span className="cal-round">Copa</span>
+                          <span className="cal-mobile m-only">
+                            <Crest club={teamById[oppId]} size={26} />
+                            <span className="cal-opp">{teamById[oppId].name}<small>{cup.name} · {stage.slotLabel} · depois da rodada {stage.afterRound}</small></span>
+                            <strong className="cal-score">{played ? `${played.home === season.clubId ? played.homeGoals : played.awayGoals} x ${played.home === season.clubId ? played.awayGoals : played.homeGoals}` : "—"}</strong>
+                          </span>
+                          <span className="cal-desktop">
+                            {played ? <ScoreLine match={played} compact /> : <span>{teamById[tie.home].name} x {teamById[tie.away].name}</span>}
+                            <small> {cup.name} · {stage.slotLabel} · depois da rodada {stage.afterRound}</small>
+                          </span>
+                        </li>
+                      );
+                    }));
+                })}
+              </ol>
+            </>
+          )}
         </section>
       )}
 
@@ -922,6 +1344,160 @@ function playRound() {
       </div>
       <Footer division={division} info={`${club.name} · Série ${division} · ${season.phase === "final" ? "Temporada encerrada" : season.round >= 38 ? "Playoff de acesso" : `Rodada ${season.round + (season.phase === "preview" ? 1 : 0)} de 38`} · ${myPosition}º lugar · ${myRow.points} pts · Patrimônio ${money(season.patrimonio)} · Moral ${season.morale} · Overall base do elenco ${club.strength + season.bonus}`} />
     </main>
+  );
+}
+
+
+// Pré-jogo de copa: confronto, overall em campo, formação e desfalques da
+// competição (suspensão da copa + lesão, que vale em tudo).
+function CupPreMatch({ cup, stage, tie, clubId, discipline = {}, medical = { injured: {} }, overallInfo = {}, formations = {} }) {
+  const side = (id, label) => {
+    const club = teamById[id];
+    const info = overallInfo[id] ?? {};
+    return (
+      <div className="prematch-side">
+        <Crest club={club} size={72} />
+        <strong>{club.name}</strong>
+        <span className="prematch-label">{label} · {club.city}</span>
+        <span>
+          Overall em campo {Math.round(info.inField ?? club.strength)}
+          {Math.round(info.drop ?? 0) >= 1 ? ` (base ${club.strength}, −${Math.round(info.drop)} por desfalques)` : ""}
+        </span>
+        {formations[id] && <span>Formação {formationById(formations[id]).label}</span>}
+        {id === clubId && <span className="prematch-label">Seu clube</span>}
+      </div>
+    );
+  };
+  const firstLeg = stage.leg === 2 ? tie.leg1 : null;
+  return (
+    <div className="prematch">
+      <div className="matchup prematch-matchup">
+        {side(tie.home, "Mandante")}
+        <span className="versus">x</span>
+        {side(tie.away, "Visitante")}
+      </div>
+      {firstLeg && (
+        <p className="prematch-favorite">
+          Jogo de ida: {teamById[firstLeg.home].name} {firstLeg.homeGoals} x {firstLeg.awayGoals} {teamById[firstLeg.away].name}.
+          Empate no agregado vai para os pênaltis.
+        </p>
+      )}
+      {[tie.home, tie.away].some((id) => discipline[id]?.length > 0) && (
+        <p className="prematch-stakes">
+          🟥 Desfalques por suspensão nesta copa:{" "}
+          {[tie.home, tie.away]
+            .flatMap((id) => (discipline[id] ?? []).map((d) => `${d.name} (${teamById[id].short}, ${d.reason})`))
+            .join("; ")}
+        </p>
+      )}
+      {[tie.home, tie.away].some((id) => medical.injured[id]?.length > 0) && (
+        <p className="prematch-stakes">
+          🚑 Desfalques por lesão:{" "}
+          {[tie.home, tie.away]
+            .flatMap((id) => (medical.injured[id] ?? []).map((d) => `${d.name} (${teamById[id].short}, lesão ${d.severity}, volta na rodada ${d.returnRound})`))
+            .join("; ")}
+        </p>
+      )}
+      <p className="prematch-stakes">🎯 {cup.name} · {stage.slotLabel} — premiação em patrimônio para quem avançar.</p>
+    </div>
+  );
+}
+
+// Aba Copas: chaveamento desenhado fase a fase, grupos continentais,
+// convidados sorteados e campeão de cada copa.
+function CupsPanel({ season, club }) {
+  if (!season.cups) {
+    return (
+      <section className="panel">
+        <h2>🏆 Copas</h2>
+        <p className="hint">
+          Esta temporada começou antes das copas entrarem no jogo, então elas estreiam na próxima:
+          Copa do Brasil com os 60 clubes das Séries A, B e C mais 4 convidados regionais sorteados,
+          e Libertadores/Sul-Americana para quem se classificar nesta temporada (G6 e 7º–12º da Série A,
+          com o campeão da Copa do Brasil empurrando a fila).
+        </p>
+      </section>
+    );
+  }
+  const tieLine = (cup, stage, tie) => {
+    const played = stage.leg === 2 ? tie.leg2 : tie.leg1;
+    const mine = tie.home === season.clubId || tie.away === season.clubId;
+    const score = played ? `${played.homeGoals} x ${played.awayGoals}` : "x";
+    const pens = tie.pens && stage.leg !== 1
+      ? ` · pênaltis ${tie.pens.home} x ${tie.pens.away}` : "";
+    const winner = tie.winner && stage.leg !== 1 ? ` → ${teamById[tie.winner].name}` : "";
+    return (
+      <li key={`${stage.id}-${tie.id}`} className={mine ? "cup-tie mine" : "cup-tie"}>
+        <span className="cup-tie-clubs">
+          <Crest club={teamById[tie.home]} size={22} /> {teamById[tie.home].name}
+          <strong> {score} </strong>
+          {teamById[tie.away].name} <Crest club={teamById[tie.away]} size={22} />
+        </span>
+        <small>{pens}{winner}</small>
+      </li>
+    );
+  };
+  return (
+    <section className="panel">
+      <h2>🏆 Copas da temporada</h2>
+      <p className="hint">
+        Fases intercaladas entre as rodadas do Brasileirão. Jogo de copa cansa e lesiona igual jogo de
+        liga; suspensão por cartão vale dentro de cada competição. Premiação em patrimônio por fase —
+        continental paga mais que a Copa do Brasil.
+      </p>
+      {CUP_IDS.filter((id) => season.cups[id]).map((cupId) => {
+        const cup = season.cups[cupId];
+        const phase = cupPhaseReached(cup, season.clubId);
+        return (
+          <div key={cupId} className="cup-box">
+            <h3>{cup.name}{cup.champion ? ` — campeão: ${teamById[cup.champion].name} 🏆` : ""}</h3>
+            {cupId === "copaBrasil" && cup.guests && (
+              <p className="hint">64 clubes: os 60 de A+B+C e os convidados regionais sorteados: {cup.guests.map((id) => teamById[id].name).join(", ")}.</p>
+            )}
+            {cup.brazilians && (
+              <p className="hint">Brasileiros classificados: {cup.brazilians.map((id) => teamById[id].name).join(", ")}. Estrangeiros sorteados por força entre os grandes de cada país.</p>
+            )}
+            {phase
+              ? <p className="hint">O {club.name} {cup.champion === season.clubId ? "levantou a taça!" : `está em: ${phase}`}</p>
+              : <p className="hint">O {club.name} não disputa esta copa nesta temporada.</p>}
+            {cup.groups && (
+              <div className="cup-groups">
+                {cup.groups.map((_, gi) => (
+                  <div key={gi} className="cup-group">
+                    <h4>Grupo {String.fromCharCode(65 + gi)}</h4>
+                    <ol>
+                      {groupTable(cup, gi).map((row, i) => (
+                        <li key={row.id} className={row.id === season.clubId ? "mine" : ""}>
+                          <span>{i + 1}. <Crest club={teamById[row.id]} size={20} /> {teamById[row.id].name}</span>
+                          <strong>{row.points} pts</strong>
+                          <small>{row.wins}V {row.draws}E {row.losses}D · {row.gf}:{row.ga}</small>
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                ))}
+              </div>
+            )}
+            {cup.stages.map((stage) => (
+              <div key={stage.id} className="cup-stage">
+                <h4>{stage.slotLabel} <small>· depois da rodada {stage.afterRound}{stage.done ? " · encerrada" : ""}</small></h4>
+                {stage.ties.length ? (
+                  <ul className="cup-ties">{stage.ties.map((tie) => tieLine(cup, stage, tie))}</ul>
+                ) : (
+                  <p className="hint">Confrontos definidos quando a fase anterior fechar.</p>
+                )}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+      {!season.cups.libertadores && (
+        <p className="hint">
+          Libertadores e Sul-Americana começam no segundo ano da carreira: o G6 da Série A vai para a
+          Libertadores e do 7º ao 12º para a Sul-Americana, com o campeão da Copa do Brasil empurrando a fila.
+        </p>
+      )}
+    </section>
   );
 }
 
@@ -1187,7 +1763,7 @@ const formatStat = (key, value) => {
   return value;
 };
 
-function MatchReport({ match, clubId, round, position, points, history, continueLabel, onContinue, note, division = "A" }) {
+function MatchReport({ match, clubId, round, position, points, history, continueLabel, onContinue, note, division = "A", title = null }) {
   const home = teamById[match.home], away = teamById[match.away];
   const mineHome = match.home === clubId;
   const myGoals = mineHome ? match.homeGoals : match.awayGoals;
@@ -1250,7 +1826,7 @@ function MatchReport({ match, clubId, round, position, points, history, continue
   return (
     <section className="panel report">
       <div className="report-head">
-        <h2>{round === 39 ? "Playoff de acesso · ida" : round === 40 ? "Playoff de acesso · volta" : `Série ${division} · Rodada ${round}`} — {headline}</h2>
+        <h2>{title ?? (round === 39 ? "Playoff de acesso · ida" : round === 40 ? "Playoff de acesso · volta" : `Série ${division} · Rodada ${round}`)} — {headline}</h2>
         {continueLabel && <button className="primary" onClick={onContinue}>{continueLabel}</button>}
       </div>
       {note && <p className="hint">{note}</p>}
@@ -1537,9 +2113,11 @@ function PlayerList({ title, rows, field, suffix }) {
 
 function HistoryList({ history, setHistory }) {
   const titles = history.filter((h) => (h.division ?? "A") === "A" && h.position === 1).length;
-  const accesses = history.filter((h) => h.outcome === "acesso").length;
-  const relegations = history.filter((h) => h.outcome === "rebaixado").length;
-  const libertadores = history.filter((h) => (h.division ?? "A") === "A" && h.position <= 5).length;
+  const accesses = history.filter((h) => h.outcome === "acesso" || h.outcome === "acesso-b").length;
+  const relegations = history.filter((h) => h.outcome === "rebaixado" || h.outcome === "rebaixado-b").length;
+  const libertadores = history.filter((h) => (h.division ?? "A") === "A" && h.position <= 6).length;
+  const cupTitles = history.reduce((sum, h) => sum + Object.values(h.cups ?? {})
+    .filter((c) => c.phase === "Campeão").length, 0);
   const best = history.length ? Math.min(...history.map((h) => h.position)) : null;
   const avg = history.length ? (history.reduce((s, h) => s + h.points, 0) / history.length).toFixed(1).replace(".", ",") : null;
   return (
@@ -1547,14 +2125,17 @@ function HistoryList({ history, setHistory }) {
       <h2>Histórico de temporadas</h2>
       {history.length === 0 ? <p className="hint">Nenhuma temporada concluída ainda. Termine as 38 rodadas e ela fica guardada aqui, mesmo ao reiniciar.</p> : (
         <>
-          <p className="hint">{history.length} temporada(s) · {titles} título(s) da Série A · {accesses} acesso(s) · {relegations} rebaixamento(s) · {libertadores} vaga(s) na Libertadores · melhor posição: {best}º · média de {avg} pontos.</p>
+          <p className="hint">{history.length} temporada(s) · {titles} título(s) da Série A · {accesses} acesso(s) · {relegations} rebaixamento(s) · {libertadores} vaga(s) na Libertadores · {cupTitles} título(s) de copa · melhor posição: {best}º · média de {avg} pontos.</p>
           <ul className="history">
             {history.map((h) => (
               <li key={h.id}>
                 <Crest club={teamById[h.clubId]} size={30} />
                 <div>
-                  <strong>{teamById[h.clubId].name} — Série {h.division ?? "A"}, {h.position}º lugar, {h.points} pts{h.outcome === "acesso" ? " · ⬆️ acesso" : h.outcome === "rebaixado" ? " · ⬇️ rebaixado" : h.outcome === "campeao" ? " · 🏆 campeão" : ""}</strong>
+                  <strong>{teamById[h.clubId].name} — Série {h.division ?? "A"}, {h.position}º lugar, {h.points} pts{h.outcome === "acesso" || h.outcome === "acesso-b" ? " · ⬆️ acesso" : h.outcome === "rebaixado" || h.outcome === "rebaixado-b" ? " · ⬇️ rebaixado" : h.outcome?.startsWith("campeao") ? " · 🏆 campeão" : ""}</strong>
                   <span>{h.wins}V {h.draws}E {h.losses}D · campeão da Série {h.division ?? "A"}: {teamById[h.championId].name} · {new Date(h.date).toLocaleDateString("pt-BR")}</span>
+                  {h.cups && Object.entries(h.cups).map(([cupId, c]) => (
+                    <span key={cupId}>{{ copaBrasil: "Copa do Brasil", libertadores: "Libertadores", sulAmericana: "Sul-Americana" }[cupId]}: campeão {c.champion ? teamById[c.champion].name : "—"}{c.phase ? ` · parou em: ${c.phase}` : ""}</span>
+                  ))}
                   {h.summary && <details><summary>Ver resumo completo</summary><pre className="summary">{h.summary}</pre></details>}
                 </div>
                 <button className="ghost small" onClick={() => setHistory(history.filter((x) => x.id !== h.id))}>Excluir</button>

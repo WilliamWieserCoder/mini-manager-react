@@ -21,3 +21,19 @@ persistência, para praticar componentes, estado e efeitos em React.
     npm run dev
 
 Depois abra http://localhost:5173 no navegador.
+## Versão atual publicada
+
+O jogo evoluiu a partir dessa fatia inicial e hoje roda em
+https://williamwiesercoder.github.io/mini-manager-react/ com:
+
+- Séries A, B e C em paralelo (60 clubes, 38 rodadas por divisão),
+  acesso, playoff de acesso da B e rebaixamento entre as três divisões;
+- Copa do Brasil com 64 clubes (os 60 das divisões + 4 convidados
+  regionais sorteados), sorteio e chaveamento fase a fase;
+- Libertadores e Sul-Americana do segundo ano da carreira para quem se
+  classificou (G6 e 7º–12º da Série A, campeão da Copa do Brasil
+  empurrando a fila), com estrangeiros sorteados por força;
+- overall individual por jogador (o do time é a média dos 11 em campo),
+  formações, lesões, desgaste, suspensão por competição e patrimônio;
+- salvamento automático no navegador, histórico de temporadas e
+  assinatura "Criado por WilliamWieserCoder".
